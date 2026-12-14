@@ -474,7 +474,7 @@ test('practitioner service assignments are validated and preserved across schema
  const admin=f.client();await admin.setup();const existing=await employee(admin,'Existing corporate employee');
  assert.equal(existing.bookable,0);assert.deepEqual(existing.appointmentServices,[]);
  await f.stop();const old=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
- try{old.exec('ALTER TABLE employees DROP COLUMN bookable; ALTER TABLE employees DROP COLUMN consultationRoom; ALTER TABLE employees DROP COLUMN appointmentServices; PRAGMA user_version=10;');}finally{old.close();}
+ try{old.exec('ALTER TABLE employees DROP COLUMN availability; ALTER TABLE employees DROP COLUMN bookable; ALTER TABLE employees DROP COLUMN consultationRoom; ALTER TABLE employees DROP COLUMN appointmentServices; PRAGMA user_version=10;');}finally{old.close();}
  await f.start();const operator=f.client();await operator.login('admin');
  const employees=await operator.send('/api/employees');assert.equal(employees.status,200);const migrated=employees.data.find(x=>x.id===existing.id);assert.equal(migrated.name,existing.name);assert.equal(migrated.bookable,0);assert.deepEqual(migrated.appointmentServices,[]);
  const invalid=await operator.send('/api/employees','POST',{name:'Demo Practitioner',bookable:true});assert.equal(invalid.status,400);
@@ -483,5 +483,17 @@ test('practitioner service assignments are validated and preserved across schema
  const updated=await operator.send('/api/employees/'+created.data.id,'PUT',{...legacy,active:true,department:'Demo services'});assert.equal(updated.status,200,JSON.stringify(updated.data));assert.equal(updated.data.consultationRoom,'Room 2');assert.deepEqual(updated.data.appointmentServices,appointmentServices);
  const bad=await operator.send('/api/employees/'+created.data.id,'PUT',{...updated.data,active:true,appointmentServices:[]});assert.equal(bad.status,400);
  await f.stop();await f.start();const reopened=f.client();await reopened.login('admin');const found=(await reopened.send('/api/employees')).data.find(x=>x.id===created.data.id);assert.equal(found.bookable,1);assert.deepEqual(found.appointmentServices,appointmentServices);
+ }finally{await f.close();}
+});
+
+
+test('recurring practitioner availability is validated and retained in legacy updates',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const payload={name:'Schedule Demo',bookable:true,consultationRoom:'Room 1',appointmentServices:['Consultation']};
+ const availability={days:[{weekday:1,start:'08:00',end:'17:00',breakStart:'12:00',breakEnd:'13:00'}],durationMinutes:30,bufferMinutes:10,capacity:1};
+ const saved=await admin.send('/api/employees','POST',{...payload,availability});assert.equal(saved.status,201,JSON.stringify(saved.data));assert.deepEqual(saved.data.availability,availability);
+ for(const invalid of [{...availability,durationMinutes:0},{...availability,capacity:0},{...availability,bufferMinutes:-1},{...availability,days:[...availability.days,...availability.days]},{...availability,days:[{...availability.days[0],breakStart:'07:00'}]},{...availability,days:[{...availability.days[0],end:'07:00'}]},{...availability,days:[{weekday:1,start:'08:00',end:'08:10'}]}]) assert.equal((await admin.send('/api/employees','POST',{...payload,availability:invalid})).status,400);
+ const {availability:ignored,...legacy}=saved.data;const updated=await admin.send('/api/employees/'+saved.data.id,'PUT',{...legacy,active:true});assert.equal(updated.status,200);assert.deepEqual(updated.data.availability,availability);
+ await f.stop();await f.start();const reopened=f.client();await reopened.login('admin');assert.deepEqual((await reopened.send('/api/employees')).data.find(x=>x.id===saved.data.id).availability,availability);
  }finally{await f.close();}
 });

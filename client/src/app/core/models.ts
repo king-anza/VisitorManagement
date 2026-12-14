@@ -5,7 +5,9 @@ export type PublicTheme = 'classic'|'blue'|'high-contrast';
 export interface PublicSettings { brandMark?:string; welcomeText?:string; publicTheme?:PublicTheme; institutionType?:InstitutionType; visitorsEnabled?:boolean; appointmentsEnabled?:boolean; queueEnabled?:boolean; organisationName:string; siteName:string; privacyNotice:string; biometricNotice?:string; categories:string[]; requiredFields:string[]; capacityLimit:number; retentionDays?:number; queueRetentionDays?:number; kioskTimeoutSeconds?:number; }
 export interface SessionResponse { setupRequired:boolean; user:WorkspaceUser|null; csrf:string|null; settings:PublicSettings; }
 export interface Visitor { id:string; profileId:string|null; appointmentId:string|null; name:string; company:string; email?:string; phone?:string; hostId:string; host:string; department:string; purpose:string; category:string; vehicle:string; destination:string; expectedDeparture:string|null; badgeCode:string|null; escortRequired:number; escortName:string; inductionAcceptedAt:string|null; assistanceNotes?:string; notes?:string; checkedIn:string; checkedOut:string|null; anonymizedAt:string|null; version:number; }
-export interface Employee { bookable?:number; consultationRoom?:string; appointmentServices?:string[]; id:string; name:string; email:string; phone:string; department:string; location:string; active:number; version:number; }
+export interface WorkingDay { weekday:number; start:string; end:string; breakStart:string; breakEnd:string; }
+export interface PractitionerAvailability { days:WorkingDay[]; durationMinutes:number; bufferMinutes:number; capacity:number; }
+export interface Employee { availability?:PractitionerAvailability; bookable?:number; consultationRoom?:string; appointmentServices?:string[]; id:string; name:string; email:string; phone:string; department:string; location:string; active:number; version:number; }
 export interface Page<T> { items:T[]; total:number; page:number; pageSize:number; }
 export interface VisitorStats { today:number; inside:number; departed:number; average:number|null; }
 export interface VisitorFilters { company:string[]; department:string[]; purpose:string[]; }

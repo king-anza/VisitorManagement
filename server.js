@@ -46,7 +46,28 @@ function text(input, field, required = false, max = 120) {
 }
 function email(input) { const value = text(input, 'email'); if (value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) fail(400, 'Enter a valid email address.'); return value; }
 function version(input, record) { if (!Number.isInteger(input.version) || input.version !== record.version) fail(409, 'This record has changed. Reload it before saving.'); }
-function employeeView(row) { return {...row, appointmentServices:JSON.parse(row.appointmentServices)}; }
+const defaultAvailability={days:[],durationMinutes:30,bufferMinutes:0,capacity:1};
+function employeeView(row) { return {...row, appointmentServices:JSON.parse(row.appointmentServices),availability:JSON.parse(row.availability)}; }
+function practitionerAvailability(value) {
+  if(!value||typeof value!=='object'||Array.isArray(value))fail(400,'Invalid practitioner availability.');
+  const {days,durationMinutes,bufferMinutes,capacity}=value;
+  if(!Number.isInteger(durationMinutes)||durationMinutes<5||durationMinutes>480||!Number.isInteger(bufferMinutes)||bufferMinutes<0||bufferMinutes>120||!Number.isInteger(capacity)||capacity<1||capacity>20)fail(400,'Invalid appointment duration, buffer or capacity.');
+  if(!Array.isArray(days)||days.length>7)fail(400,'Provide up to seven working days.');
+  const seen=new Set(),validTime=v=>typeof v==='string'&&/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v);
+  const minutes=v=>Number(v.slice(0,2))*60+Number(v.slice(3));
+  const normalized=days.map(day=>{
+    if(!day||!Number.isInteger(day.weekday)||day.weekday<0||day.weekday>6||seen.has(day.weekday))fail(400,'Invalid or duplicate working day.');
+    seen.add(day.weekday);
+    const {start,end,breakStart='',breakEnd=''}=day;
+    if(!validTime(start)||!validTime(end)||start>=end)fail(400,'Working hours must be within one day and end after starting.');
+    if((breakStart||breakEnd)&&(!validTime(breakStart)||!validTime(breakEnd)||breakStart<start||breakStart>=breakEnd||breakEnd>end))fail(400,'Break must fall within working hours.');
+    if(!(typeof breakStart==='string'&&typeof breakEnd==='string'))fail(400,'Invalid break.');
+    const longest=breakStart?Math.max(minutes(breakStart)-minutes(start),minutes(end)-minutes(breakEnd)):minutes(end)-minutes(start);
+    if(longest<durationMinutes)fail(400,'At least one appointment must fit within each configured working day.');
+    return {weekday:day.weekday,start,end,breakStart,breakEnd};
+  }).sort((a,b)=>a.weekday-b.weekday);
+  return {days:normalized,durationMinutes,bufferMinutes,capacity};
+}
 function employee(input, previous) {
   const bookable=input.bookable===undefined?(previous?.bookable||0):input.bookable;
   if(![true,false,0,1].includes(bookable))fail(400,'Invalid bookable practitioner setting.');
@@ -56,7 +77,8 @@ function employee(input, previous) {
   const unique=new Map();for(const value of raw){const label=value.trim(),key=label.toLowerCase();if(!unique.has(key))unique.set(key,label);}
   const services=[...unique.values()];
   if(bookable&&(!consultationRoom||!services.length))fail(400,'A bookable practitioner needs a consultation room and at least one appointment service.');
-  return { name:text(input,'name',true),email:email(input),phone:text(input,'phone'),department:text(input,'department'),location:text(input,'location'),bookable:Number(bookable),consultationRoom,appointmentServices:JSON.stringify(services) };
+  const availability=practitionerAvailability(input.availability===undefined?JSON.parse(previous?.availability||JSON.stringify(defaultAvailability)):input.availability);
+  return { name:text(input,'name',true),email:email(input),phone:text(input,'phone'),department:text(input,'department'),location:text(input,'location'),bookable:Number(bookable),consultationRoom,appointmentServices:JSON.stringify(services),availability:JSON.stringify(availability) };
 }
 function visitor(input, previous) {
   const hostId = text(input, 'hostId', true);
@@ -368,7 +390,7 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/employees' && req.method === 'GET') return json(res, 200, all('SELECT * FROM employees ORDER BY active DESC,name COLLATE NOCASE').map(employeeView));
     if (route === '/api/employees' && req.method === 'POST') {
       allow(user, operators); const record = employee(await body(req)), id = randomUUID();
-      transaction(() => { run('INSERT INTO employees(id,name,email,phone,department,location,bookable,consultationRoom,appointmentServices) VALUES(?,?,?,?,?,?,?,?,?)', id, ...Object.values(record)); audit(user, 'employee.created', id); });
+      transaction(() => { run('INSERT INTO employees(id,name,email,phone,department,location,bookable,consultationRoom,appointmentServices,availability) VALUES(?,?,?,?,?,?,?,?,?,?)', id, ...Object.values(record)); audit(user, 'employee.created', id); });
       return json(res, 201, employeeView(get('SELECT * FROM employees WHERE id=?', id)));
     }
     const employeeMatch = route.match(/^\/api\/employees\/([a-f0-9-]+)$/);
@@ -376,7 +398,7 @@ const server = http.createServer(async (req, res) => {
       allow(user, operators); const input = await body(req), previous = get('SELECT * FROM employees WHERE id=?', employeeMatch[1]);
       if (!previous) fail(404, 'Employee not found.'); version(input, previous);
       const record = employee(input,previous); if (typeof input.active !== 'boolean') fail(400, 'Invalid employee status.');
-      transaction(() => { run('UPDATE employees SET name=?,email=?,phone=?,department=?,location=?,bookable=?,consultationRoom=?,appointmentServices=?,active=?,version=version+1 WHERE id=?', ...Object.values(record), Number(input.active), previous.id); audit(user, 'employee.updated', previous.id, { fields: [...Object.keys(record).filter(key => record[key] !== previous[key]), ...(Number(input.active) !== previous.active ? ['active'] : [])] }); });
+      transaction(() => { run('UPDATE employees SET name=?,email=?,phone=?,department=?,location=?,bookable=?,consultationRoom=?,appointmentServices=?,availability=?,active=?,version=version+1 WHERE id=?', ...Object.values(record), Number(input.active), previous.id); audit(user, 'employee.updated', previous.id, { fields: [...Object.keys(record).filter(key => record[key] !== previous[key]), ...(Number(input.active) !== previous.active ? ['active'] : [])] }); });
       return json(res, 200, employeeView(get('SELECT * FROM employees WHERE id=?', previous.id)));
     }
     if (route === '/api/stats' && req.method === 'GET') {
