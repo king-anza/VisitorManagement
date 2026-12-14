@@ -453,3 +453,17 @@ test('workspace modules are independently configurable and disabled endpoints ar
  const restored=await admin.send('/api/settings','PUT',{...disabled.data,queueEnabled:true,visitorsEnabled:true,appointmentsEnabled:true});assert.equal(restored.status,200);assert.equal((await admin.send('/api/appointments')).status,200);
  }finally{await f.close();}
 });
+
+
+test('public branding is validated and persists in session and kiosk configuration',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const defaults=(await admin.send('/api/settings')).data;
+ assert.equal(defaults.publicTheme,'classic');assert.equal(defaults.brandMark,'w.');
+ assert.equal((await admin.send('/api/settings','PUT',{...defaults,publicTheme:'invalid'})).status,400);
+ assert.equal((await admin.send('/api/settings','PUT',{...defaults,brandMark:'123456789'})).status,400);
+ const saved=await admin.send('/api/settings','PUT',{...defaults,brandMark:'LM',publicTheme:'blue',welcomeText:'Welcome to our demo centre.'});assert.equal(saved.status,200,JSON.stringify(saved.data));
+ const anon=f.client();const config=(await anon.send('/api/kiosk/config')).data;assert.equal(config.brandMark,'LM');assert.equal(config.publicTheme,'blue');assert.equal(config.welcomeText,'Welcome to our demo centre.');
+ const session=(await anon.send('/api/auth/session')).data.settings;assert.equal(session.brandMark,'LM');assert.equal(session.publicTheme,'blue');
+ const {brandMark,publicTheme,welcomeText,...legacy}=saved.data;const preserved=await admin.send('/api/settings','PUT',legacy);assert.equal(preserved.data.brandMark,'LM');assert.equal(preserved.data.publicTheme,'blue');
+ }finally{await f.close();}
+});

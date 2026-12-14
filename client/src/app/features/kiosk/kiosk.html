@@ -1,6 +1,6 @@
-<main class="kiosk">
+<main class="kiosk" [class.theme-blue]="config()?.publicTheme==='blue'" [class.theme-contrast]="config()?.publicTheme==='high-contrast'">
   <header (pointerdown)="activity()" (keydown)="activity()">
-    <div class="brand"><span class="brand-icon">w.</span> {{config()?.organisationName||t('welcome')}}<span class="brand-dot">.</span></div>
+    <div class="brand"><span class="brand-icon">{{config()?.brandMark||'w.'}}</span> {{config()?.organisationName||t('welcome')}}<span class="brand-dot">.</span></div>
     <div class="kiosk-tools"><span>{{config()?.siteName}}</span><label>{{t('language')}} <select data-testid="language" [value]="i18n.language()" (change)="changeLanguage($event)" aria-label="Language"><option value="en">English</option><option value="af">Afrikaans</option><option value="zu">isiZulu</option></select></label></div>
   </header>
   @if(!online()||!serverReachable()){<div class="kiosk-connection" role="alert"><strong>{{t(online()?'serverUnavailable':'offline')}}</strong><span>{{t('connectionHelp')}}</span><button type="button" class="button secondary" (click)="loadConfig()">{{t('retry')}}</button></div>}
@@ -16,7 +16,7 @@
     </section>
   } @else {
     <form class="kiosk-card" [formGroup]="form" (ngSubmit)="submit()" (input)="activity()" (pointerdown)="activity()">
-      <div class="eyebrow">{{t('selfService')}}</div><h1>{{t('howHelp')}}</h1><p>{{t('instructions')}}</p>
+      <div class="eyebrow">{{t('selfService')}}</div><h1>{{t('howHelp')}}</h1><p>{{t('instructions')}}</p>@if(config()?.welcomeText){<p class="custom-welcome">{{config()?.welcomeText}}</p>}
       <label>{{t('service')}} *
         <select formControlName="serviceId"><option value="">{{t('chooseService')}}</option>
           @for(service of config()?.services||[];track service.id){<option [value]="service.id" [disabled]="!service.acceptingTickets||service.waiting>=service.maxWaiting">{{service.name}} · {{!service.acceptingTickets?(service.pausedReason||t('paused')):(service.waiting>=service.maxWaiting?t('full'):t('aboutMinutes',{minutes:service.estimatedMinutes}))}}</option>}

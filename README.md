@@ -132,6 +132,8 @@ This is a local application, not a hardened shared deployment. HTTPS, SSO/MFA, e
 
 ## Workspace settings and retention
 
+Existing databases default to corporate mode with all three modules enabled. Institution classification, module switches and public branding are stored in the existing settings metadata; omitted fields in older update requests preserve current values. No SQL schema migration is required. Administrators may select healthcare mode (which adds the Patient category), and configure visitor, appointment and queue modules independently. Resolve expected appointments and active queue tickets before disabling their respective modules. Safety roster and checkout remain available. Under Public branding, choose a short text mark, optional plain-text welcome message and classic, blue or high-contrast preset for the kiosk, remote queue and waiting-room screen. Uploaded image logos are not yet supported. Use fictional data only for the medical POC; no clinical workflows are provided.
+
 Administrators can configure the organisation/site names, visitor-facing privacy notice, visitor categories, required check-in fields, on-site capacity and retention period. Required fields are enforced by the server for both walk-ins and appointments. Capacity is a warning threshold; it does not block emergency or authorised entry.
 
 Queue records have a separate retention period, defaulting to 90 days. Completed, cancelled and no-show tickets older than this limit are anonymised by the same daily retention process. Names, phone numbers, ID hashes, ID suffixes and consent receipt identifiers are removed while ticket timing and status remain available for aggregate reporting.
