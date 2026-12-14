@@ -11,13 +11,13 @@ This file tracks every improvement proposed in the product review. A checked box
 ### P0 — Working medical centre demonstration
 
 #### M01 — Configuration and shared architecture
-- [ ] M01.1 Configure institution type and independent visitor, appointment and queue module switches; preserve existing corporate defaults. **IMPLEMENTED — TEST PENDING**: classification and independent module switches persisted; disabled APIs and staff routes guarded, existing corporate defaults retained. Safety/checkout stay available; active queue/expected appointments must be resolved before disabling.
-- [ ] M01.2 Configure institution name, logo, welcome text, neutral terminology, branding and kiosk/display theme. **PARTIAL — TEST PENDING**: configurable short text mark, welcome message and three public theme presets applied to kiosk, remote queue and display; image logo upload and broader terminology remain.
+- [ ] M01.1 Configure institution type and independent visitor, appointment and queue module switches; preserve existing corporate defaults. **IMPLEMENTED — BASELINE CI PASSED**: CI 49310927427 passed backend tests, Angular unit/build and browser smoke. Dedicated module-switch browser coverage remains before closing the item.
+- [ ] M01.2 Configure institution name, logo, welcome text, neutral terminology, branding and kiosk/display theme. **PARTIAL — CI PASSED**: CI 49310927427 passed branding API regression and production build; dedicated visual testing, image logo upload and broader terminology remain.
 - [ ] M01.3 Add healthcare navigation, patient category and role-aware module visibility with server-side enforcement. **PARTIAL — TEST PENDING**: patient category/default and appointment labels, role/module-aware staff navigation, API module gates; broader healthcare wording and practitioner roles remain.
 - [ ] M01.4 Document and test migration/defaults for existing databases and institution settings. **PARTIAL — TEST PENDING**: institution defaults and persistence verified in CI 49309915782; module defaults and disabled endpoint tests added, documentation added to README; legacy module persistence verification outstanding.
 
 #### M02 — Practitioners and availability
-- [ ] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room.
+- [ ] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room. **IMPLEMENTED — TEST PENDING**: employee editor, service labels independent of queue services, validation, v10-to-v11 migration and legacy-update regression.
 - [ ] M02.2 Configure recurring working hours, breaks, appointment durations, buffers and slot capacity.
 - [ ] M02.3 Configure leave, closures, holidays and one-off schedule overrides.
 - [ ] M02.4 Calculate available time slots using the institution timezone (Africa/Johannesburg default for demo); exclude past and unavailable slots.
@@ -63,7 +63,7 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M07.2 Prepare demo walkthrough: online booking → reception/kiosk arrival → ticket → nurse/doctor transfer → consultation completion.
 - [ ] M07.3 Test concurrent bookings, rescheduling, cancellations, late arrivals, walk-ins, queue full/paused, duplicate check-in, transfers and notification failures.
 - [ ] M07.4 Test permissions, public privacy, kiosk inactivity reset, mobile accessibility and original corporate visitor/queue regressions.
-- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (initial run 49309235886: backend passed; npm ci failed because platform-specific optional packages are missing from the lockfile. CI temporarily uses npm install; regenerate a clean cross-platform lockfile and restore npm ci. Run 49309915782 passed all steps including browser smoke; module batch 49310429102 passed backend and Angular unit tests but failed production build due to safety service import; import corrected, rerun pending).
+- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (initial run 49309235886: backend passed; npm ci failed because platform-specific optional packages are missing from the lockfile. CI temporarily uses npm install; regenerate a clean cross-platform lockfile and restore npm ci. Run 49309915782 passed all steps including browser smoke; module batch 49310429102 passed backend and Angular unit tests but failed production build due to safety service import; import corrected; CI 49310927427 passed every step. Practitioner schema batch pending).
 - [ ] M07.6 Deploy isolated fictional-data demo over HTTPS; configure persistent storage, protected staff access, backups and health checks.
 - [ ] M07.7 Prepare reception/practitioner quick-start guide and POC feedback checklist; confirm workflow with the medical centre before real use.
 
@@ -88,7 +88,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 - This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
 - `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
-- **Next batch:** verify M01 module/branding changes, then M02 (availability/slot protection). If the test runner is unavailable, record the blocker and keep the checkbox open.
+- **Next batch:** verify M02.1 migration and practitioner changes; implement M02.2 recurring availability, then M02.3–M02.5. If the test runner is unavailable, record the blocker and keep the checkbox open.
 - Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
 - Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 

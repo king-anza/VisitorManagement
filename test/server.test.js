@@ -467,3 +467,21 @@ test('public branding is validated and persists in session and kiosk configurati
  const {brandMark,publicTheme,welcomeText,...legacy}=saved.data;const preserved=await admin.send('/api/settings','PUT',legacy);assert.equal(preserved.data.brandMark,'LM');assert.equal(preserved.data.publicTheme,'blue');
  }finally{await f.close();}
 });
+
+
+test('practitioner service assignments are validated and preserved across schema upgrades and older updates',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const existing=await employee(admin,'Existing corporate employee');
+ assert.equal(existing.bookable,0);assert.deepEqual(existing.appointmentServices,[]);
+ await f.stop();const old=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
+ try{old.exec('ALTER TABLE employees DROP COLUMN bookable; ALTER TABLE employees DROP COLUMN consultationRoom; ALTER TABLE employees DROP COLUMN appointmentServices; PRAGMA user_version=10;');}finally{old.close();}
+ await f.start();const operator=f.client();await operator.login('admin');
+ const employees=await operator.send('/api/employees');assert.equal(employees.status,200);const migrated=employees.data.find(x=>x.id===existing.id);assert.equal(migrated.name,existing.name);assert.equal(migrated.bookable,0);assert.deepEqual(migrated.appointmentServices,[]);
+ const invalid=await operator.send('/api/employees','POST',{name:'Demo Practitioner',bookable:true});assert.equal(invalid.status,400);
+ const created=await operator.send('/api/employees','POST',{name:'Demo Practitioner',bookable:true,consultationRoom:'Room 2',appointmentServices:['General consultation','Follow-up',' general consultation ']});assert.equal(created.status,201,JSON.stringify(created.data));assert.equal(created.data.bookable,1);assert.deepEqual(created.data.appointmentServices,['General consultation','Follow-up']);
+ const {bookable,consultationRoom,appointmentServices,...legacy}=created.data;
+ const updated=await operator.send('/api/employees/'+created.data.id,'PUT',{...legacy,active:true,department:'Demo services'});assert.equal(updated.status,200,JSON.stringify(updated.data));assert.equal(updated.data.consultationRoom,'Room 2');assert.deepEqual(updated.data.appointmentServices,appointmentServices);
+ const bad=await operator.send('/api/employees/'+created.data.id,'PUT',{...updated.data,active:true,appointmentServices:[]});assert.equal(bad.status,400);
+ await f.stop();await f.start();const reopened=f.client();await reopened.login('admin');const found=(await reopened.send('/api/employees')).data.find(x=>x.id===created.data.id);assert.equal(found.bookable,1);assert.deepEqual(found.appointmentServices,appointmentServices);
+ }finally{await f.close();}
+});
