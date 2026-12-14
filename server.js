@@ -53,7 +53,7 @@ function practitionerAvailability(value) {
   const {days,durationMinutes,bufferMinutes,capacity}=value;
   if(!Number.isInteger(durationMinutes)||durationMinutes<5||durationMinutes>480||!Number.isInteger(bufferMinutes)||bufferMinutes<0||bufferMinutes>120||!Number.isInteger(capacity)||capacity<1||capacity>20)fail(400,'Invalid appointment duration, buffer or capacity.');
   if(!Array.isArray(days)||days.length>7)fail(400,'Provide up to seven working days.');
-  const seen=new Set(),validTime=v=>typeof v==='string'&&/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v);
+  const seen=new Set(),validTime=v=>typeof v==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
   const minutes=v=>Number(v.slice(0,2))*60+Number(v.slice(3));
   const normalized=days.map(day=>{
     if(!day||!Number.isInteger(day.weekday)||day.weekday<0||day.weekday>6||seen.has(day.weekday))fail(400,'Invalid or duplicate working day.');
