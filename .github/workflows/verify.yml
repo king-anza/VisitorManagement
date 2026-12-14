@@ -1,0 +1,40 @@
+name: Verify VisitorManagement
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Backend integration tests
+        run: node --test
+      - name: Install Angular dependencies
+        run: npm ci --prefix client
+      - name: Angular unit tests
+        run: npm --prefix client test -- --watch=false
+      - name: Angular production build
+        run: npm --prefix client run build
+      - name: Browser smoke tests
+        run: |
+          export BROWSER_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$BROWSER_PATH"
+          node scripts/browser-smoke.js
