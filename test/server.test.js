@@ -497,3 +497,20 @@ test('recurring practitioner availability is validated and retained in legacy up
  await f.stop();await f.start();const reopened=f.client();await reopened.login('admin');assert.deepEqual((await reopened.send('/api/employees')).data.find(x=>x.id===saved.data.id).availability,availability);
  }finally{await f.close();}
 });
+
+
+test('institution closure dates and practitioner date exceptions are validated and preserve legacy updates',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const settings=(await admin.send('/api/settings')).data;
+ assert.deepEqual(settings.closureDates,[]);
+ const saved=await admin.send('/api/settings','PUT',{...settings,closureDates:['2027-12-25','2027-01-01','2027-01-01']});assert.equal(saved.status,200);assert.deepEqual(saved.data.closureDates,['2027-01-01','2027-12-25']);
+ assert.equal((await admin.send('/api/settings','PUT',{...saved.data,closureDates:['2027-02-29']})).status,400);
+ const {closureDates,...legacySettings}=saved.data;assert.deepEqual((await admin.send('/api/settings','PUT',legacySettings)).data.closureDates,closureDates);
+ const availability={days:[],durationMinutes:30,bufferMinutes:10,capacity:1,overrides:[{date:'2027-03-01',closed:true},{date:'2027-03-06',closed:false,start:'09:00',end:'12:00'}]};
+ const payload={name:'Calendar Demo',bookable:true,consultationRoom:'Room 1',appointmentServices:['Consultation'],availability};
+ const created=await admin.send('/api/employees','POST',payload);assert.equal(created.status,201,JSON.stringify(created.data));assert.deepEqual(created.data.availability.overrides,[availability.overrides[0],{...availability.overrides[1],breakStart:'',breakEnd:''}]);
+ for(const overrides of [[{date:'2027-02-30',closed:true}],[{date:'2027-03-01',closed:true},{date:'2027-03-01',closed:false,start:'09:00',end:'10:00'}],[{date:'2027-03-01',closed:false,start:'12:00',end:'09:00'}],[{date:'2027-03-01',closed:'true'}]])assert.equal((await admin.send('/api/employees','POST',{...payload,availability:{...availability,overrides}})).status,400);
+ const {overrides,...legacyAvailability}=created.data.availability;const updated=await admin.send('/api/employees/'+created.data.id,'PUT',{...created.data,active:true,availability:legacyAvailability});assert.equal(updated.status,200);assert.deepEqual(updated.data.availability.overrides,overrides);
+ await f.stop();await f.start();const reopened=f.client();await reopened.login('admin');assert.deepEqual((await reopened.send('/api/settings')).data.closureDates,closureDates);assert.deepEqual((await reopened.send('/api/employees')).data.find(x=>x.id===created.data.id).availability.overrides,overrides);
+ }finally{await f.close();}
+});

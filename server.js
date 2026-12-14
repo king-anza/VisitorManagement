@@ -16,7 +16,7 @@ const biometricProvider=createBiometricProvider();
 const notificationProvider=createQueueNotificationProvider();
 const biometricVerifications=new Map();
 const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
-const defaultSettings = { institutionType: 'corporate', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
+const defaultSettings = { institutionType: 'corporate', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
 const publicSettings = value => ({ institutionType: value.institutionType, visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -48,6 +48,15 @@ function email(input) { const value = text(input, 'email'); if (value && !/^[^\s
 function version(input, record) { if (!Number.isInteger(input.version) || input.version !== record.version) fail(409, 'This record has changed. Reload it before saving.'); }
 const defaultAvailability={days:[],durationMinutes:30,bufferMinutes:0,capacity:1};
 function employeeView(row) { return {...row, appointmentServices:JSON.parse(row.appointmentServices),availability:JSON.parse(row.availability)}; }
+function validLocalDate(value) {
+  if(typeof value!=='string'||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value))return false;
+  const date=new Date(value+'T00:00:00Z');
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
+}
+function closureDatesFor(value) {
+  if(!Array.isArray(value)||value.length>366||value.some(date=>!validLocalDate(date)))fail(400,'Provide up to 366 valid closure dates (YYYY-MM-DD).');
+  return [...new Set(value)].sort();
+}
 function practitionerAvailability(value) {
   if(!value||typeof value!=='object'||Array.isArray(value))fail(400,'Invalid practitioner availability.');
   const {days,durationMinutes,bufferMinutes,capacity}=value;
@@ -66,7 +75,20 @@ function practitionerAvailability(value) {
     if(longest<durationMinutes)fail(400,'At least one appointment must fit within each configured working day.');
     return {weekday:day.weekday,start,end,breakStart,breakEnd};
   }).sort((a,b)=>a.weekday-b.weekday);
-  return {days:normalized,durationMinutes,bufferMinutes,capacity};
+  const result={days:normalized,durationMinutes,bufferMinutes,capacity};
+  if(value.overrides!==undefined){
+    if(!Array.isArray(value.overrides)||value.overrides.length>366)fail(400,'Provide up to 366 date overrides.');
+    const dates=new Set();
+    result.overrides=value.overrides.map(override=>{
+      if(!override||!validLocalDate(override.date)||dates.has(override.date)||typeof override.closed!=='boolean')fail(400,'Invalid or duplicate availability override.');
+      dates.add(override.date);
+      if(override.closed)return {date:override.date,closed:true};
+      const {start,end,breakStart='',breakEnd=''}=override;
+      const hours=practitionerAvailability({days:[{weekday:0,start,end,breakStart,breakEnd}],durationMinutes,bufferMinutes,capacity}).days[0];
+      return {date:override.date,closed:false,start:hours.start,end:hours.end,breakStart:hours.breakStart,breakEnd:hours.breakEnd};
+    }).sort((a,b)=>a.date.localeCompare(b.date));
+  }
+  return result;
 }
 function employee(input, previous) {
   const bookable=input.bookable===undefined?(previous?.bookable||0):input.bookable;
@@ -77,7 +99,10 @@ function employee(input, previous) {
   const unique=new Map();for(const value of raw){const label=value.trim(),key=label.toLowerCase();if(!unique.has(key))unique.set(key,label);}
   const services=[...unique.values()];
   if(bookable&&(!consultationRoom||!services.length))fail(400,'A bookable practitioner needs a consultation room and at least one appointment service.');
-  const availability=practitionerAvailability(input.availability===undefined?JSON.parse(previous?.availability||JSON.stringify(defaultAvailability)):input.availability);
+  const previousAvailability=JSON.parse(previous?.availability||JSON.stringify(defaultAvailability));
+  let requestedAvailability=input.availability===undefined?previousAvailability:input.availability;
+  if(requestedAvailability&&typeof requestedAvailability==='object'&&!Array.isArray(requestedAvailability)&&requestedAvailability.overrides===undefined&&previousAvailability.overrides!==undefined)requestedAvailability={...requestedAvailability,overrides:previousAvailability.overrides};
+  const availability=practitionerAvailability(requestedAvailability);
   return { name:text(input,'name',true),email:email(input),phone:text(input,'phone'),department:text(input,'department'),location:text(input,'location'),bookable:Number(bookable),consultationRoom,appointmentServices:JSON.stringify(services),availability:JSON.stringify(availability) };
 }
 function visitor(input, previous) {
@@ -336,7 +361,8 @@ const server = http.createServer(async (req, res) => {
       const welcomeText=input.welcomeText===undefined?current.welcomeText:text(input,'welcomeText',false,250);
       const publicTheme=input.publicTheme===undefined?current.publicTheme:input.publicTheme;
       if(!['classic','blue','high-contrast'].includes(publicTheme))fail(400,'Invalid public theme.');
-      const next = { institutionType, ...modules, brandMark,welcomeText,publicTheme, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
+      const closureDates=closureDatesFor(input.closureDates===undefined?current.closureDates:input.closureDates);
+      const next = { institutionType, ...modules, brandMark,welcomeText,publicTheme,closureDates, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
       return json(res, 200, next);
