@@ -9,7 +9,7 @@ export class Operations {
   profiles(q:string):Promise<VisitorProfile[]>{return this.api.get(`/api/visitor-profiles?${new URLSearchParams({q})}`);}
   appointments(status='all'):Promise<Appointment[]>{return this.api.get(`/api/appointments?${new URLSearchParams({status})}`);}
   saveAppointment(value:Payload,id?:string):Promise<Appointment>{return id?this.api.put(`/api/appointments/${id}`,value):this.api.post('/api/appointments',value);}
-  appointmentAction(item:Appointment,action:'arrive'|'cancel'|'no-show',extra:Payload={}):Promise<Appointment|Visitor>{return this.api.post(`/api/appointments/${item.id}/${action}`,{version:item.version,...extra});}
+  appointmentAction(item:Appointment,action:'arrive'|'cancel'|'no-show',extra:Payload={}):Promise<Appointment|(Visitor & {queueTicketNumber?:string})>{return this.api.post(`/api/appointments/${item.id}/${action}`,{version:item.version,...extra});}
   employees():Promise<Employee[]>{return this.api.get('/api/employees');}
   saveEmployee(value:Payload,id?:string):Promise<Employee>{return id?this.api.put(`/api/employees/${id}`,value):this.api.post('/api/employees',value);}
   users():Promise<WorkspaceUser[]>{return this.api.get('/api/users');}

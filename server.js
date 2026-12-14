@@ -135,7 +135,7 @@ function queueNotification(ticket,event,message){if(!notificationProvider.config
 let notificationProcessing=false;
 async function processQueueNotifications(){if(notificationProcessing||!notificationProvider.configured)return;notificationProcessing=true;try{for(const item of all("SELECT * FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? ORDER BY createdAt LIMIT 10",now())){try{const result=await notificationProvider.send({channel:'sms',destination:item.destination,message:item.message,event:item.event,reference:item.ticketId});run("UPDATE queue_notifications SET status='sent',attempts=attempts+1,providerReference=?,lastError='',sentAt=? WHERE id=?",result.reference,now(),item.id);}catch(error){const attempts=item.attempts+1,failed=error?.permanent||attempts>=5,next=new Date(Date.now()+Math.min(60,2**attempts)*60000).toISOString();run('UPDATE queue_notifications SET status=?,attempts=?,nextAttemptAt=?,lastError=? WHERE id=?',failed?'failed':'pending',attempts,next,String(error?.message||'Delivery failed').slice(0,300),item.id);}}}finally{notificationProcessing=false;if(notificationProvider.configured&&get("SELECT id FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? LIMIT 1",now()))setTimeout(()=>void processQueueNotifications(),0);}}
 function trackingStatus(ticket){const service=get('SELECT name,estimatedMinutes FROM queue_services WHERE id=?',ticket.serviceId);let position=0;if(ticket.status==='waiting')position=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting' AND (priority>? OR (priority=? AND checkedInAt<?))",ticket.serviceId,ticket.priority,ticket.priority,ticket.checkedInAt).count+1;const activeAhead=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status IN ('called','serving')",ticket.serviceId).count;return {id:ticket.id,ticketNumber:ticket.ticketNumber,service:service.name,status:ticket.status,desk:ticket.desk,position,estimatedWaitMinutes:ticket.status==='waiting'?Math.max(0,(position-1+activeAhead)*service.estimatedMinutes):0,checkedInAt:ticket.checkedInAt,calledAt:ticket.calledAt,completedAt:ticket.completedAt};}
-function createQueueTicket(input, actor = null, source = 'kiosk') {
+function createQueueTicket(input, actor = null, source = 'kiosk', linkedVisitId = null) {
   if(!['kiosk','remote','staff'].includes(source))fail(400,'Invalid queue source.');
   const service = get('SELECT * FROM queue_services WHERE id=? AND active=1 AND acceptingTickets=1', text(input, 'serviceId', true)); if (!service) fail(409, 'That service is not currently accepting tickets.');
   const name = text(input, 'name', true), phone = text(input, 'phone'), method = text(input, 'verificationMethod') || 'manual';
@@ -151,15 +151,18 @@ function createQueueTicket(input, actor = null, source = 'kiosk') {
   const ahead = get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status IN ('waiting','called','serving')", service.id).count;
   const estimatedWaitMinutes = ahead * service.estimatedMinutes, consentReceiptId = ['camera','biometric'].includes(method) ? randomUUID() : null;
   const consentNoticeHash = consentReceiptId ? createHash('sha256').update(settings().biometricNotice).digest('hex') : null;
-  transaction(() => {
+  const issue = () => {
     if(get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting'",service.id).count>=service.maxWaiting)fail(409,'This queue is currently full. Ask reception for assistance.');
     run('INSERT INTO queue_counters(serviceId,businessDate,value) VALUES(?,?,1) ON CONFLICT(serviceId,businessDate) DO UPDATE SET value=value+1', service.id, businessDate);
     const number = get('SELECT value FROM queue_counters WHERE serviceId=? AND businessDate=?', service.id, businessDate).value, ticketNumber = `${service.prefix}-${String(number).padStart(3, '0')}`;
     run('INSERT INTO queue_tickets(id,ticketNumber,serviceId,name,phone,source,identificationHash,identificationLast4,verificationMethod,biometricConsentAt,photoConsentAt,notificationConsentAt,consentReceiptId,consentNoticeHash,estimatedWaitMinutes,trackingTokenHash,priority,checkedInAt,requestKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, ticketNumber, service.id, name, phone, source, identification.hash, identification.last4, method, ['camera','biometric'].includes(method) ? at : null, method === 'camera' ? at : null, input.notificationConsent===true?at:null, consentReceiptId, consentNoticeHash, estimatedWaitMinutes, trackingTokenHash, priority, at, requestKey);
+    if (linkedVisitId) run('UPDATE queue_tickets SET visitorId=? WHERE id=?', linkedVisitId, id);
     queueNotification(get('SELECT * FROM queue_tickets WHERE id=?',id),'joined',`Ticket ${ticketNumber} joined ${service.name}. Estimated wait ${estimatedWaitMinutes} minutes.`);
     run('INSERT INTO queue_events(ticketId,at,actorId,actorName,action,details) VALUES(?,?,?,?,?,?)', id, at, actor?.id || null, actor?.name || (source==='remote'?'Remote visitor':'Self-service kiosk'), 'queue.joined', JSON.stringify({ serviceId: service.id, method, priority: !!priority, source }));
     audit(actor, 'queue.joined', id, { serviceId: service.id, method, source, selfService: !actor });
-  });
+  };
+  // A linked visit is created inside the caller's transaction; ordinary queue joins retain their own transaction.
+  if (linkedVisitId) issue(); else transaction(issue);
   return {...publicTicket(get('SELECT * FROM queue_tickets WHERE id=?', id)),trackingToken};
 }
 function applyRetention(actor = null, kind = 'manual') {
@@ -402,14 +405,25 @@ const server = http.createServer(async (req, res) => {
         if (appointmentMatch[3] === 'arrive') {
           const key = text(input, 'requestKey', true); if (!/^[a-f0-9-]{36}$/.test(key)) fail(400, 'Invalid arrival request key.');
           const visitorId = randomUUID(), arrivedAt = now();
+          const serviceId = text(input, 'queueServiceId');
+          let queueTicketNumber;
           transaction(() => {
+            const current = get('SELECT * FROM appointments WHERE id=?', previous.id);
+            version(input, current);
+            if (current.status !== 'expected') fail(409, 'This appointment is no longer expected.');
             const badgeCode = `V-${randomUUID().slice(0, 8).toUpperCase()}`;
-            run('INSERT INTO visitors(id,profileId,appointmentId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,expectedDeparture,badgeCode,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,checkedIn,requestKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', visitorId, previous.profileId, previous.id, previous.name, previous.company, previous.email, previous.phone, previous.hostId, previous.host, previous.department, previous.purpose, previous.category, previous.vehicle, previous.destination, previous.expectedEnd, badgeCode, previous.escortRequired, previous.escortName, previous.inductionAcceptedAt, previous.assistanceNotes, previous.notes, arrivedAt, key);
+            run('INSERT INTO visitors(id,profileId,appointmentId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,expectedDeparture,badgeCode,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,checkedIn,requestKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', visitorId, previous.profileId, previous.id, previous.name, previous.company, previous.email, previous.phone, previous.hostId, previous.host, previous.department, previous.purpose, previous.category, previous.vehicle, previous.destination, previous.expectedEnd && previous.expectedEnd > arrivedAt ? previous.expectedEnd : null, badgeCode, previous.escortRequired, previous.escortName, previous.inductionAcceptedAt, previous.assistanceNotes, previous.notes, arrivedAt, key);
             run("UPDATE appointments SET status='arrived',visitorId=?,version=version+1,updatedAt=? WHERE id=?", visitorId, arrivedAt, previous.id);
             run('UPDATE visitor_profiles SET visitCount=visitCount+1,lastVisitAt=?,updatedAt=? WHERE id=?', arrivedAt, arrivedAt, previous.profileId);
             audit(user, 'appointment.arrived', previous.id, { visitorId }); audit(user, 'visitor.checked_in', visitorId, { appointmentId: previous.id });
+            if (serviceId) {
+              // Staff choose the service; do not copy notes, ID, phone or clinical information.
+              const ticket = createQueueTicket({ serviceId, name: previous.name, requestKey: randomUUID(), verificationMethod: 'manual' }, user, 'staff', visitorId);
+              queueTicketNumber = ticket.ticketNumber;
+              audit(user, 'appointment.queued', previous.id, { ticketId: ticket.id, serviceId });
+            }
           });
-          return json(res, 201, visible(get('SELECT * FROM visitors WHERE id=?', visitorId), user));
+          return json(res, 201, { ...visible(get('SELECT * FROM visitors WHERE id=?', visitorId), user), ...(queueTicketNumber ? { queueTicketNumber } : {}) });
         }
         const nextStatus = appointmentMatch[3] === 'cancel' ? 'cancelled' : 'no_show', reason = text(input, 'reason', true, 300);
         transaction(() => { run('UPDATE appointments SET status=?,version=version+1,updatedAt=? WHERE id=?', nextStatus, now(), previous.id); audit(user, `appointment.${nextStatus}`, previous.id, { reason }); });

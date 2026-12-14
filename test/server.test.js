@@ -372,3 +372,27 @@ test('opt-in queue messages use the durable notification outbox', async () => {
     const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{assert.equal(db.prepare('SELECT COUNT(*) count FROM queue_notifications WHERE status=?').get('sent').count,2);}finally{db.close();}
   } finally {await f.close();await new Promise(resolve=>provider.close(resolve));}
 });
+
+
+test('appointment arrival issues a linked staff queue ticket atomically', async () => {
+  const f = await fixture();
+  try {
+    const admin = f.client(); await admin.setup(); const host = await employee(admin);
+    const service = await admin.send('/api/queue/services','POST',{name:'Reception',description:'General arrivals',prefix:'RX',active:true,acceptingTickets:true,maxWaiting:1,slaMinutes:15,estimatedMinutes:10,priorityEnabled:false});
+    assert.equal(service.status,201);
+    async function book(name) {
+      const booked=await admin.send('/api/appointments','POST',{name,hostId:host.id,purpose:'Appointment',scheduledFor:new Date(Date.now()+3600000).toISOString()});
+      assert.equal(booked.status,201,JSON.stringify(booked.data));return booked.data;
+    }
+    const first=await book('Demo Patient One'), second=await book('Demo Patient Two');
+    const arrive=(item)=>admin.send(`/api/appointments/${item.id}/arrive`,'POST',{version:item.version,requestKey:randomUUID(),queueServiceId:service.data.id});
+    const accepted=await arrive(first);assert.equal(accepted.status,201,JSON.stringify(accepted.data));assert.equal(accepted.data.queueTicketNumber,'RX-001');
+    const tickets=await admin.send('/api/queue/tickets');assert.equal(tickets.data.length,1);assert.equal(tickets.data[0].visitorId,accepted.data.id);assert.equal(tickets.data[0].source,'staff');
+    assert.equal((await arrive(first)).status,409);
+    const blocked=await arrive(second);assert.equal(blocked.status,409);
+    const expected=await admin.send('/api/appointments?status=expected');assert.ok(expected.data.some(x=>x.id===second.id));
+    const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
+    try{assert.equal(db.prepare('SELECT COUNT(*) count FROM visitors WHERE appointmentId=?').get(second.id).count,0);}finally{db.close();}
+    const anonymous=f.client();assert.equal((await anonymous.send(`/api/appointments/${second.id}/arrive`,'POST',{version:second.version,requestKey:randomUUID(),queueServiceId:service.data.id})).status,401);
+  } finally { await f.close(); }
+});

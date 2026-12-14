@@ -2,6 +2,24 @@
 
 This file tracks every improvement proposed in the product review. A checked box means the feature is implemented and verified; an unchecked box remains planned. Scope notes distinguish a foundation from the more advanced work that still remains.
 
+## Medical centre POC — LunaMay Flow (single-site demo)
+
+The healthcare POC extends the existing visitor, appointment and queue modules; it is not an electronic medical record system. All demo identities must be fictional. Do not use real patient information until privacy and deployment controls are reviewed. Existing general visitor workflows must continue to operate.
+
+- [ ] Configurable healthcare mode, branding and enabled modules; preserve corporate defaults.
+- [ ] Practitioner availability, working hours, breaks and appointment duration.
+- [ ] Transactional appointment capacity and overlap protection; test concurrent requests.
+- [ ] Public appointment booking, confirmation reference, cancellation/rescheduling and rate limiting.
+- [ ] Staff appointment arrival plus queue issuance in one transaction; linked visit, ticket number, no duplicate arrival, rollback if queue full or paused. Implementation and regression test added; execution pending.
+- [ ] Privacy-safe QR/reference check-in and duplicate prevention.
+- [ ] Configure reception, nurse and consultation queues; staff-authorised priority and emergency bypass procedure. Disable public priority selection for medical demo services.
+- [ ] Practitioner/clinical operator permissions scoped to assigned queues; no clinical records or automated triage.
+- [ ] Healthcare kiosk, practitioner workspace and reception dashboard; use neutral ticket/room labels on shared display.
+- [ ] Generic opt-in appointment notifications; avoid medical details.
+- [ ] Fictional demo fixtures and end-to-end demo walkthrough.
+- [ ] Verify existing reception and queue regression tests, new healthcare scenarios and mobile accessibility.
+- [ ] Shared HTTPS demo deployment with isolated data; before real use review POPIA, role access, retention, backups and security.
+
 ## Current milestone â€” reception and administration foundations
 
 - [x] Visitor detail and correction screens, with a correction reason and conflict detection.
