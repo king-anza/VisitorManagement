@@ -59,13 +59,13 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M06.4 Privacy-limited report exports and dashboard filters; restrict access to authorised staff. **PARTIAL — TEST PENDING**: Aggregate CSV export without patient names and date filter, dashboard role scoping.
 
 #### M07 — Demo preparation and acceptance
-- [ ] M07.1 Seed isolated fictional institution, practitioners, schedules, services, appointments and queue tickets; provide safe demo reset.
-- [ ] M07.2 Prepare demo walkthrough: online booking → reception/kiosk arrival → ticket → nurse/doctor transfer → consultation completion.
-- [ ] M07.3 Test concurrent bookings, rescheduling, cancellations, late arrivals, walk-ins, queue full/paused, duplicate check-in, transfers and notification failures.
+- [ ] M07.1 Seed isolated fictional institution, practitioners, schedules, services, appointments and queue tickets; provide safe demo reset. **IMPLEMENTED / VERIFICATION PENDING**: Isolated fresh fictional store, staff accounts, providers, schedules, bookings and queue journeys; non-destructive reseed.
+- [ ] M07.2 Prepare demo walkthrough: online booking → reception/kiosk arrival → ticket → nurse/doctor transfer → consultation completion. **IMPLEMENTED / VERIFICATION PENDING**: Automated full journey and walkthrough documented.
+- [ ] M07.3 Test concurrent bookings, rescheduling, cancellations, late arrivals, walk-ins, queue full/paused, duplicate check-in, transfers and notification failures. **IMPLEMENTED / VERIFICATION PENDING**: CI demo exercises booking, walk-in, transfers, assigned practitioner and checkout; existing failure regressions retained.
 - [ ] M07.4 Test permissions, public privacy, kiosk inactivity reset, mobile accessibility and original corporate visitor/queue regressions.
 - [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (initial run 49309235886: backend passed; npm ci failed because platform-specific optional packages are missing from the lockfile. CI temporarily uses npm install; regenerate a clean cross-platform lockfile and restore npm ci. Run 49309915782 passed all steps including browser smoke; module batch 49310429102 passed backend and Angular unit tests but failed production build due to safety service import; import corrected; CI 49310927427 passed every step. Practitioner CI 49311347759 passed backend/unit/build but browser host selection raced the load. Added explicit wait and practitioner browser coverage; corrected time format in d5e340e; CI 49318839567 passed backend/unit/build with browser result pending. Calendar exceptions batch added).
 - [ ] M07.6 Deploy isolated fictional-data demo over HTTPS; configure persistent storage, protected staff access, backups and health checks.
-- [ ] M07.7 Prepare reception/practitioner quick-start guide and POC feedback checklist; confirm workflow with the medical centre before real use.
+- [ ] M07.7 Prepare reception/practitioner quick-start guide and POC feedback checklist; confirm workflow with the medical centre before real use. **IMPLEMENTED / VERIFICATION PENDING**: Quick-start and acceptance checklist; institution approval outstanding.
 
 ### P1 — Production readiness (required before real patient use)
 - [ ] M08.1 Review lawful processing, POPIA and applicable health confidentiality obligations with institution; agree responsibilities and privacy notice.
@@ -88,7 +88,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 - This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
 - `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
-- **Next batch:** verify booking/reception/dashboard workflows; safe demo seed, walkthrough, notification consent/outbox and POC readiness. If the test runner is unavailable, record the blocker and keep the checkbox open.
+- **Next batch:** verify demo and browser CI; finish kiosk reference check-in, notification consent/outbox and deployment/security gates. If the test runner is unavailable, record the blocker and keep the checkbox open.
 - Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
 - Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 
@@ -499,3 +499,5 @@ This file tracks every improvement proposed in the product review. A checked box
 CI 49320187661: backend failure in synthetic v10 migration fixture (v13 columns remained after downgrade); fixture corrected in reception batch. New workflow verification pending.
 
 CI 49321137981: 21/22 backend tests passed; walk-in fixture lacked required active flag on queue service. Fixed in dashboard batch. New CI pending. No appointment notification sending implemented.
+
+CI 49322027076 passed backend, unit and production build; browser selected the newly added filter instead of the arrival queue dropdown. Stable selector added. Demo journey CI added. Public HTTPS and appointment notification delivery remain outstanding.

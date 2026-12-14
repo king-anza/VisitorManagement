@@ -208,3 +208,7 @@ SQLite API reference: [Node.js SQLite documentation](https://nodejs.org/api/sqli
 
 ### Medical dashboard
 In healthcare mode open Medical dashboard for date-based appointments, walk-ins, current queue states, daily timing, demand and a summary CSV without patient names. Existing host accounts linked to active bookable employees see their own consultations only. Match a queue service name to an assigned appointment service before routing a patient to that practitioner; the practitioner can call the next assigned ticket, start, recall and complete, while reception handles transfers and checkout. The waiting-room screen omits service descriptions in healthcare mode. Appointment SMS/email delivery remains disabled until verified contact consent and a durable appointment-specific outbox are implemented.
+
+
+### Fictional medical centre demo
+Run `npm run demo:seed` to create a separate fictional store using locally configured demo passwords, and `npm run demo:verify` for the disposable full API journey. See [POC quick-start and acceptance checklist](docs/MEDICAL-POC.md). Public hosting and external appointment notifications are not enabled.

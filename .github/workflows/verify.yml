@@ -27,6 +27,8 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - name: Backend integration tests
         run: node --test
+      - name: Isolated healthcare demo journey
+        run: npm run demo:verify
       # Existing Windows-generated lockfile lacks optional Linux packages.
       # Restore npm ci once a clean cross-platform lockfile is committed.
       - name: Install Angular dependencies
