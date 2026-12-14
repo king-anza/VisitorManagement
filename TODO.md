@@ -4,21 +4,93 @@ This file tracks every improvement proposed in the product review. A checked box
 
 ## Medical centre POC — LunaMay Flow (single-site demo)
 
-The healthcare POC extends the existing visitor, appointment and queue modules; it is not an electronic medical record system. All demo identities must be fictional. Do not use real patient information until privacy and deployment controls are reviewed. Existing general visitor workflows must continue to operate.
+**Product goal:** one configurable Visitor, Appointment & Queue Management System for healthcare, corporate, government, banking, education and other service organisations. Keep the existing Angular, Node.js and SQLite architecture for the single-site POC and the existing main branch. Healthcare is an optional operating mode, not a replacement for general visitor management.
 
-- [ ] Configurable healthcare mode, branding and enabled modules; preserve corporate defaults.
-- [ ] Practitioner availability, working hours, breaks and appointment duration.
-- [ ] Transactional appointment capacity and overlap protection; test concurrent requests.
-- [ ] Public appointment booking, confirmation reference, cancellation/rescheduling and rate limiting.
-- [ ] Staff appointment arrival plus queue issuance in one transaction; linked visit, ticket number, no duplicate arrival, rollback if queue full or paused. Implementation and regression test added; execution pending.
-- [ ] Privacy-safe QR/reference check-in and duplicate prevention.
-- [ ] Configure reception, nurse and consultation queues; staff-authorised priority and emergency bypass procedure. Disable public priority selection for medical demo services.
-- [ ] Practitioner/clinical operator permissions scoped to assigned queues; no clinical records or automated triage.
-- [ ] Healthcare kiosk, practitioner workspace and reception dashboard; use neutral ticket/room labels on shared display.
-- [ ] Generic opt-in appointment notifications; avoid medical details.
-- [ ] Fictional demo fixtures and end-to-end demo walkthrough.
-- [ ] Verify existing reception and queue regression tests, new healthcare scenarios and mobile accessibility.
-- [ ] Shared HTTPS demo deployment with isolated data; before real use review POPIA, role access, retention, backups and security.
+**Scope boundary:** no clinical records, diagnosis, prescriptions, medical-aid claims, automated clinical triage or biometric identification in the healthcare POC. Use fictional demo identities only. Clinical priority and emergency escalation are directed by authorised clinical staff, not by an algorithm. Real patient use is blocked until deployment, privacy and security readiness are reviewed.
+
+### P0 — Working medical centre demonstration
+
+#### M01 — Configuration and shared architecture
+- [ ] M01.1 Configure institution type and independent visitor, appointment and queue module switches; preserve existing corporate defaults.
+- [ ] M01.2 Configure institution name, logo, welcome text, neutral terminology, branding and kiosk/display theme.
+- [ ] M01.3 Add healthcare navigation, patient category and role-aware module visibility with server-side enforcement.
+- [ ] M01.4 Document and test migration/defaults for existing databases and institution settings.
+
+#### M02 — Practitioners and availability
+- [ ] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room.
+- [ ] M02.2 Configure recurring working hours, breaks, appointment durations, buffers and slot capacity.
+- [ ] M02.3 Configure leave, closures, holidays and one-off schedule overrides.
+- [ ] M02.4 Calculate available time slots using the institution timezone (Africa/Johannesburg default for demo); exclude past and unavailable slots.
+- [ ] M02.5 Enforce transactional overlap and capacity checks across staff and public booking, rescheduling and concurrent requests.
+
+#### M03 — Appointment booking
+- [ ] M03.1 Build mobile-first public booking page: service, practitioner (or any available), date and time.
+- [ ] M03.2 Collect minimum necessary patient contact details and privacy acknowledgement; provide a staff-assisted alternative.
+- [ ] M03.3 Generate opaque booking reference and secure confirmation; never expose other bookings or patient identity in availability results.
+- [ ] M03.4 Support receptionist-created bookings, daily calendar/list, search and filters by practitioner/service/status.
+- [ ] M03.5 Support authorised cancellation and rescheduling, no-show and late-arrival handling, with audit history.
+- [ ] M03.6 Protect public booking and lookup with validation, rate limiting, idempotency, expiry and abuse controls.
+- [ ] M03.7 Show booking confirmation, arrival instructions and change/cancellation process.
+
+#### M04 — Appointment arrival and queue integration
+- [ ] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused. **IMPLEMENTED — TEST PENDING** (commit c578fb0a24f3efbe7de5a0c1a94f7afaed4301a4; regression test added but not executed).
+- [ ] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow.
+- [ ] M04.3 Secure reference/QR check-in for existing appointments on kiosk and reception; protect identity and validate arrival window.
+- [ ] M04.4 Support walk-ins via staff or self-service kiosk; no compulsory ID scan/biometrics for the healthcare POC.
+- [ ] M04.5 Configure reception, nurse assessment and consultation queues, desk/room destinations, intake capacity and hours.
+- [ ] M04.6 Link booked and walk-in patient journeys to existing queue lifecycle and transfers; avoid duplicate visits/tickets.
+- [ ] M04.7 Configure appointment versus walk-in routing, staff-authorised priority, documented emergency bypass and disable public priority selection for medical demo services.
+- [ ] M04.8 Support recall, no-show, cancel, transfer and completion; preserve service history and explicitly reconcile checkout/occupancy.
+- [ ] M04.9 Provide private ticket tracking and estimated wait; explain that estimates can change, especially for clinical priority.
+
+#### M05 — Interfaces and operational dashboards
+- [ ] M05.1 Healthcare kiosk home: check in for appointment, walk-in, book and track queue.
+- [ ] M05.2 Reception dashboard: today's appointments, arrivals, patients waiting/serving, wait times and service availability.
+- [ ] M05.3 Practitioner workspace: own appointments/queue, call next, start, recall, transfer and complete; no clinical notes.
+- [ ] M05.4 Add practitioner/clinical operator roles, assigned-service and site access restrictions; verify unauthorised access is rejected by API.
+- [ ] M05.5 Waiting-room TV: neutral ticket numbers and room/desk only, voice announcement and accessible fallback; no patient names or sensitive service descriptions.
+- [ ] M05.6 Mobile and tablet layouts, clear empty/loading/error states, touch targets and keyboard accessibility.
+- [ ] M05.7 Use existing English/Afrikaans/isiZulu public language support; extend healthcare wording and add Tshivenda where translations are reviewed.
+
+#### M06 — Notifications and reporting
+- [ ] M06.1 Generic appointment confirmations, reminders, cancellation/rescheduling notifications with consent and contact verification; do not include clinical details.
+- [ ] M06.2 Reuse durable notification delivery/retry adapter; provider configuration, delivery status and safe failure handling.
+- [ ] M06.3 Reports: scheduled versus arrived, no-shows, walk-ins, queue wait/service times, abandonment and practitioner/service demand.
+- [ ] M06.4 Privacy-limited report exports and dashboard filters; restrict access to authorised staff.
+
+#### M07 — Demo preparation and acceptance
+- [ ] M07.1 Seed isolated fictional institution, practitioners, schedules, services, appointments and queue tickets; provide safe demo reset.
+- [ ] M07.2 Prepare demo walkthrough: online booking → reception/kiosk arrival → ticket → nurse/doctor transfer → consultation completion.
+- [ ] M07.3 Test concurrent bookings, rescheduling, cancellations, late arrivals, walk-ins, queue full/paused, duplicate check-in, transfers and notification failures.
+- [ ] M07.4 Test permissions, public privacy, kiosk inactivity reset, mobile accessibility and original corporate visitor/queue regressions.
+- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed.
+- [ ] M07.6 Deploy isolated fictional-data demo over HTTPS; configure persistent storage, protected staff access, backups and health checks.
+- [ ] M07.7 Prepare reception/practitioner quick-start guide and POC feedback checklist; confirm workflow with the medical centre before real use.
+
+### P1 — Production readiness (required before real patient use)
+- [ ] M08.1 Review lawful processing, POPIA and applicable health confidentiality obligations with institution; agree responsibilities and privacy notice.
+- [ ] M08.2 Implement data minimisation, patient-specific retention/anonymisation (including appointment records), access/correction procedures and backup retention.
+- [ ] M08.3 Enforce TLS, secure sessions, MFA where appropriate, encryption/access protection at rest, secret management and least privilege.
+- [ ] M08.4 Verify cross-role isolation, public endpoint abuse resistance, no identity leakage through TV/tracking/logs/exports and security incident procedures.
+- [ ] M08.5 Define operational recovery, monitoring, tested restore, service continuity and support escalation; perform load and failure tests.
+- [ ] M08.6 Validate staff-controlled emergency/priority policy and acceptance with medical centre staff; provide manual fallback when system is unavailable.
+- [ ] M08.7 Document go-live approval, staff training, deployment configuration, operational ownership and rollback plan.
+
+### P2 — Commercial expansion (after POC)
+- [ ] M09.1 Multi-institution/branch data isolation, site-scoped staff permissions and central administration; verify tenant separation.
+- [ ] M09.2 Generic appointment/resource scheduling for banking, government, corporate, education and other service providers.
+- [ ] M09.3 Subscription plans, configurable feature entitlements, onboarding and per-institution settings; validate pricing before launch.
+- [ ] M09.4 Optional external calendars, approved practice-system integrations, messaging providers and ticket printers; no clinical data integration without separate review.
+- [ ] M09.5 Optional pharmacy/laboratory/payment service queues as operational destinations only; no prescriptions, results or financial records in core POC.
+- [ ] M09.6 Product documentation, installation/support process and commercial pilot feedback.
+
+### Implementation tracking and low-credit workflow
+
+- This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
+- `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
+- **Next batch:** M04.2 (verify the initial integration), M01.1–M01.4 (configuration), then M02 (availability/slot protection). If the test runner is unavailable, record the blocker and keep the checkbox open.
+- Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
+- Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 
 ## Current milestone â€” reception and administration foundations
 
