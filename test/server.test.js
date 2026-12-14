@@ -386,7 +386,23 @@ test('appointment arrival issues a linked staff queue ticket atomically', async 
     }
     const first=await book('Demo Patient One'), second=await book('Demo Patient Two');
     const arrive=(item)=>admin.send(`/api/appointments/${item.id}/arrive`,'POST',{version:item.version,requestKey:randomUUID(),queueServiceId:service.data.id});
-    const accepted=await arrive(first);assert.equal(accepted.status,201,JSON.stringify(accepted.data));assert.equal(accepted.data.queueTicketNumber,'RX-001');
+    const paused=await admin.send(`/api/queue/services/${service.data.id}/availability`,'POST',{version:service.data.version,acceptingTickets:false,reason:'Demo pause'});
+    assert.equal(paused.status,200,JSON.stringify(paused.data));
+    assert.equal((await arrive(first)).status,409);
+    const stillExpected=await admin.send('/api/appointments?status=expected');
+    assert.ok(stillExpected.data.some(x=>x.id===first.id));
+    assert.equal((await admin.send('/api/queue/tickets')).data.length,0);
+    const before=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
+    try{assert.equal(before.prepare('SELECT COUNT(*) count FROM visitors WHERE appointmentId=?').get(first.id).count,0);}finally{before.close();}
+    const resumed=await admin.send(`/api/queue/services/${service.data.id}/availability`,'POST',{version:paused.data.version,acceptingTickets:true});
+    assert.equal(resumed.status,200,JSON.stringify(resumed.data));
+    await account(admin,'appointment.host','host',host.id);
+    const hostUser=f.client();await hostUser.login('appointment.host');
+    assert.equal((await hostUser.send(`/api/appointments/${first.id}/arrive`,'POST',{version:first.version,requestKey:randomUUID(),queueServiceId:service.data.id})).status,403);
+    const simultaneous=await Promise.all([arrive(first),arrive(first)]);
+    assert.deepEqual(simultaneous.map(r=>r.status).sort((a,b)=>a-b),[201,409]);
+    const accepted=simultaneous.find(r=>r.status===201);
+    assert.equal(accepted.data.queueTicketNumber,'RX-001');
     const tickets=await admin.send('/api/queue/tickets');assert.equal(tickets.data.length,1);assert.equal(tickets.data[0].visitorId,accepted.data.id);assert.equal(tickets.data[0].source,'staff');
     assert.equal((await arrive(first)).status,409);
     const blocked=await arrive(second);assert.equal(blocked.status,409);

@@ -34,7 +34,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 #### M04 — Appointment arrival and queue integration
 - [ ] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused. **IMPLEMENTED — TEST PENDING** (commit c578fb0a24f3efbe7de5a0c1a94f7afaed4301a4; regression test added but not executed).
-- [ ] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow.
+- [ ] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow. **TESTS EXPANDED — RUN PENDING** (paused rollback, host denial, simultaneous requests and linked ticket browser journey added; CI is configured).
 - [ ] M04.3 Secure reference/QR check-in for existing appointments on kiosk and reception; protect identity and validate arrival window.
 - [ ] M04.4 Support walk-ins via staff or self-service kiosk; no compulsory ID scan/biometrics for the healthcare POC.
 - [ ] M04.5 Configure reception, nurse assessment and consultation queues, desk/room destinations, intake capacity and hours.
@@ -63,7 +63,7 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M07.2 Prepare demo walkthrough: online booking → reception/kiosk arrival → ticket → nurse/doctor transfer → consultation completion.
 - [ ] M07.3 Test concurrent bookings, rescheduling, cancellations, late arrivals, walk-ins, queue full/paused, duplicate check-in, transfers and notification failures.
 - [ ] M07.4 Test permissions, public privacy, kiosk inactivity reset, mobile accessibility and original corporate visitor/queue regressions.
-- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed.
+- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (verify.yml, commit 3b5dee40d7a019a07fe39b1def6c0ebbf261c2ab; Node 24, isolated tests, Angular build and Chrome smoke).
 - [ ] M07.6 Deploy isolated fictional-data demo over HTTPS; configure persistent storage, protected staff access, backups and health checks.
 - [ ] M07.7 Prepare reception/practitioner quick-start guide and POC feedback checklist; confirm workflow with the medical centre before real use.
 
