@@ -412,3 +412,25 @@ test('appointment arrival issues a linked staff queue ticket atomically', async 
     const anonymous=f.client();assert.equal((await anonymous.send(`/api/appointments/${second.id}/arrive`,'POST',{version:second.version,requestKey:randomUUID(),queueServiceId:service.data.id})).status,401);
   } finally { await f.close(); }
 });
+
+
+test('institution classification defaults, validation, authorisation and persistence', async () => {
+  const f=await fixture();
+  try {
+    const admin=f.client();await admin.setup();
+    const initial=(await admin.send('/api/settings')).data;
+    assert.equal(initial.institutionType,'corporate');
+    assert.equal((await admin.send('/api/settings','PUT',{...initial,institutionType:'invalid'})).status,400);
+    const saved=await admin.send('/api/settings','PUT',{...initial,institutionType:'healthcare',categories:[...initial.categories,'Patient']});
+    assert.equal(saved.status,200);assert.equal(saved.data.institutionType,'healthcare');
+    const publicSession=await f.client().send('/api/auth/session');
+    assert.equal(publicSession.data.settings.institutionType,'healthcare');
+    assert.ok(publicSession.data.settings.categories.includes('Patient'));
+    await account(admin,'reception.test','receptionist');const receptionist=f.client();await receptionist.login('reception.test');
+    assert.equal((await receptionist.send('/api/settings','PUT',{...initial,institutionType:'banking'})).status,403);
+    const {institutionType,...legacyPayload}=saved.data;
+    assert.equal((await admin.send('/api/settings','PUT',legacyPayload)).data.institutionType,'healthcare');
+    await f.stop();await f.start();const restarted=f.client();await restarted.login('admin');
+    assert.equal((await restarted.send('/api/settings')).data.institutionType,'healthcare');
+  } finally {await f.close();}
+});

@@ -1,6 +1,7 @@
 export type UserRole = 'admin' | 'receptionist' | 'host' | 'security';
 export interface WorkspaceUser { id:string; name:string; username:string; role:UserRole; employeeId:string|null; active:boolean; version:number; createdAt:string; }
-export interface PublicSettings { organisationName:string; siteName:string; privacyNotice:string; biometricNotice?:string; categories:string[]; requiredFields:string[]; capacityLimit:number; retentionDays?:number; queueRetentionDays?:number; kioskTimeoutSeconds?:number; }
+export type InstitutionType = 'corporate'|'healthcare'|'government'|'banking'|'education'|'other';
+export interface PublicSettings { institutionType?:InstitutionType; organisationName:string; siteName:string; privacyNotice:string; biometricNotice?:string; categories:string[]; requiredFields:string[]; capacityLimit:number; retentionDays?:number; queueRetentionDays?:number; kioskTimeoutSeconds?:number; }
 export interface SessionResponse { setupRequired:boolean; user:WorkspaceUser|null; csrf:string|null; settings:PublicSettings; }
 export interface Visitor { id:string; profileId:string|null; appointmentId:string|null; name:string; company:string; email?:string; phone?:string; hostId:string; host:string; department:string; purpose:string; category:string; vehicle:string; destination:string; expectedDeparture:string|null; badgeCode:string|null; escortRequired:number; escortName:string; inductionAcceptedAt:string|null; assistanceNotes?:string; notes?:string; checkedIn:string; checkedOut:string|null; anonymizedAt:string|null; version:number; }
 export interface Employee { id:string; name:string; email:string; phone:string; department:string; location:string; active:number; version:number; }

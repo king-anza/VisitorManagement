@@ -15,9 +15,10 @@ const auth = createAuth(store);
 const biometricProvider=createBiometricProvider();
 const notificationProvider=createQueueNotificationProvider();
 const biometricVerifications=new Map();
-const defaultSettings = { organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
+const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
+const defaultSettings = { institutionType: 'corporate', organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
-const publicSettings = value => ({ organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
+const publicSettings = value => ({ institutionType: value.institutionType, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
 const allow = (user, permitted) => { if (!permitted.includes(user.role)) fail(403, 'Your role does not permit this action.'); };
@@ -281,7 +282,9 @@ const server = http.createServer(async (req, res) => {
       const queueRetentionDays=input.queueRetentionDays===undefined?current.queueRetentionDays:input.queueRetentionDays;if (!Number.isInteger(queueRetentionDays) || queueRetentionDays < 1 || queueRetentionDays > 3650) fail(400, 'Queue retention must be between 1 and 3650 days.');
       const kioskTimeoutSeconds=input.kioskTimeoutSeconds===undefined?current.kioskTimeoutSeconds:input.kioskTimeoutSeconds;if(!Number.isInteger(kioskTimeoutSeconds)||kioskTimeoutSeconds<30||kioskTimeoutSeconds>1800)fail(400,'Kiosk timeout must be between 30 and 1,800 seconds.');
       if (!Number.isInteger(input.capacityLimit) || input.capacityLimit < 1 || input.capacityLimit > 100000) fail(400, 'Capacity must be between 1 and 100,000.');
-      const next = { organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
+      const institutionType = input.institutionType === undefined ? current.institutionType : input.institutionType;
+      if (!institutionTypes.includes(institutionType)) fail(400, 'Invalid institution type.');
+      const next = { institutionType, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
       return json(res, 200, next);
