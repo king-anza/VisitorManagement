@@ -11,6 +11,7 @@ export const routes: Routes = [
   { path: 'native', canActivate: [authGuard], loadComponent: () => import('./features/native-shell/native-shell').then(m => m.NativeShell), children: [
     { path: 'visitors', canActivate:[moduleGuard], data:{module:'visitorsEnabled'}, loadComponent: () => import('./features/visitors/visitors').then(m => m.Visitors) },
     { path: 'employees', loadComponent: () => import('./features/employees/employees').then(m => m.Employees) },
+    { path: 'medical-dashboard', canActivate:[moduleGuard],data:{module:'appointmentsEnabled',roles:['admin','receptionist','host']},loadComponent:()=>import('./features/medical-dashboard/medical-dashboard').then(m=>m.MedicalDashboardPage) },
     { path: 'appointments', canActivate:[moduleGuard], data:{module:'appointmentsEnabled',roles:['admin','receptionist','host']}, loadComponent: () => import('./features/appointments/appointments').then(m => m.Appointments) },
     { path: 'users', canActivate:[adminGuard], loadComponent: () => import('./features/users/users').then(m => m.Users) },
     { path: 'safety', canActivate:[safetyGuard], loadComponent: () => import('./features/safety/safety').then(m => m.Safety) },

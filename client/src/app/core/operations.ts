@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { Api } from './api';
-import { Appointment, AppointmentSlot, PatientJourney, BookingConfig, BookingConfirmation, AuditEntry, Backup, Emergency, EmergencyVisitor, Employee, Page, PublicSettings, RetentionPreview, Visitor, VisitorProfile, WorkspaceUser } from './models';
+import { Appointment, AppointmentSlot, PatientJourney, MedicalDashboard, JourneyEvent, BookingConfig, BookingConfirmation, AuditEntry, Backup, Emergency, EmergencyVisitor, Employee, Page, PublicSettings, RetentionPreview, Visitor, VisitorProfile, WorkspaceUser } from './models';
 
 type Payload = Record<string, unknown>;
 @Injectable({ providedIn: 'root' })
@@ -13,6 +13,9 @@ export class Operations {
   appointmentSlots(date:string,hostId:string,excludeId=''):Promise<AppointmentSlot[]>{return this.api.get(`/api/appointments/slots?${new URLSearchParams({date,hostId,excludeId})}`);}
   referenceBooking(reference:string):Promise<Appointment>{return this.api.post('/api/appointments/reference',{reference});}
   walkIn(value:Payload):Promise<Visitor&{queueTicketNumber:string}>{return this.api.post('/api/appointments/walk-in',value);}
+  medicalDashboard(date:string):Promise<MedicalDashboard>{return this.api.get('/api/appointments/dashboard?'+new URLSearchParams({date}));}
+  journeyHistory(id:string):Promise<JourneyEvent[]>{return this.api.get('/api/appointments/journey-history?'+new URLSearchParams({id}));}
+  practitionerAction(ticketId:string,version:number,action:string):Promise<unknown>{return this.api.post('/api/appointments/practitioner-action',{ticketId,version,action});}
   patientJourneys():Promise<PatientJourney[]>{return this.api.get('/api/appointments/journeys');}
   checkoutJourney(item:PatientJourney):Promise<Visitor>{return this.api.post(`/api/visitors/${item.id}/checkout`,{version:item.version});}
   appointments(status='all'):Promise<Appointment[]>{return this.api.get(`/api/appointments?${new URLSearchParams({status})}`);}

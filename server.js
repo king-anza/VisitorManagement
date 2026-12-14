@@ -379,7 +379,10 @@ const server = http.createServer(async (req, res) => {
       const key = req.socket.remoteAddress || 'local', at = Date.now(), recent = (remoteQueueRequests.get(key) || []).filter(value => at - value < 60000); if (recent.length >= 10) fail(429, 'Too many remote queue requests. Try again shortly.'); recent.push(at); remoteQueueRequests.set(key, recent);
       const input=await body(req);if(input.arrivalConfirmed!==true)fail(400,'Confirm that you can arrive before joining remotely.');if(!text(input,'phone'))fail(400,'A mobile number is required for remote queuing.');input.verificationMethod='manual';delete input.identification;delete input.biometricToken;delete input.biometricConsent;const created=createQueueTicket(input,null,'remote');void processQueueNotifications();return json(res,201,created);
     }
-    if (route === '/api/kiosk/display' && req.method === 'GET') return json(res, 200, all("SELECT q.ticketNumber,q.status,q.desk,s.name AS service FROM queue_tickets q JOIN queue_services s ON s.id=q.serviceId WHERE q.status IN ('called','serving') AND q.checkedInAt>=? ORDER BY COALESCE(q.calledAt,q.checkedInAt) DESC LIMIT 20", new Date(Date.now()-86400000).toISOString()));
+    if (route === '/api/kiosk/display' && req.method === 'GET') {
+      const rows=all("SELECT q.ticketNumber,q.status,q.desk,s.name AS service FROM queue_tickets q JOIN queue_services s ON s.id=q.serviceId WHERE q.status IN ('called','serving') AND q.checkedInAt>=? ORDER BY COALESCE(q.calledAt,q.checkedInAt) DESC LIMIT 20",new Date(Date.now()-86400000).toISOString());
+      return json(res,200,settings().institutionType==='healthcare'?rows.map(({service,...row})=>({...row,service:''})):rows);
+    }
     const trackingMatch=route.match(/^\/api\/kiosk\/tickets\/([a-f0-9-]{36})\/status$/);
     if(trackingMatch&&['GET','POST'].includes(req.method)){
       const key=req.socket.remoteAddress||'local',at=Date.now(),recent=(trackingRequests.get(key)||[]).filter(value=>at-value<60000);if(recent.length>=120)fail(429,'Too many tracking requests. Try again shortly.');recent.push(at);trackingRequests.set(key,recent);
@@ -550,6 +553,59 @@ const server = http.createServer(async (req, res) => {
       if(!host)fail(404,'Practitioner not found.');
       const excludeId=url.searchParams.get('excludeId')||'';
       return json(res,200,slotsFor(host,url.searchParams.get('date'),excludeId));
+    }
+    if(route==='/api/appointments/dashboard'&&req.method==='GET'){
+      allow(user,['admin','receptionist','host']);
+      if(settings().institutionType!=='healthcare')fail(403,'Healthcare demo only.');
+      const practitioner=user.role==='host';
+      if(practitioner&&!user.employeeId)fail(403,'An assigned employee is required.');
+      const date=url.searchParams.get('date')||localDate(now());
+      if(!validLocalDate(date))fail(400,'Invalid dashboard date.');
+      const from=localTime(date,0),to=localTime(date,1440);
+      const scope=practitioner?' AND hostId=?':'',args=practitioner?[user.employeeId]:[];
+      const appointments=all("SELECT id,name,host,purpose,scheduledFor,expectedEnd,status FROM appointments WHERE category='Patient' AND scheduledFor>=? AND scheduledFor<?"+scope+" ORDER BY scheduledFor",from,to,...args);
+      const visitScope=practitioner?' AND v.hostId=?':'';
+      const journeys=all("SELECT v.id,v.appointmentId,v.name,v.host,v.checkedIn,v.checkedOut,q.id ticketId,q.ticketNumber,q.status queueStatus,q.version ticketVersion,q.priority,q.desk,s.name queueService FROM visitors v LEFT JOIN queue_tickets q ON q.visitorId=v.id LEFT JOIN queue_services s ON s.id=q.serviceId WHERE v.category='Patient' AND v.checkedIn>=? AND v.checkedIn<?"+visitScope+" ORDER BY v.checkedIn",from,to,...args);
+      const stats={scheduled:appointments.length,expected:appointments.filter(x=>x.status==='expected').length,arrived:appointments.filter(x=>x.status==='arrived').length,noShow:appointments.filter(x=>x.status==='no_show').length,cancelled:appointments.filter(x=>x.status==='cancelled').length,walkIns:journeys.filter(x=>!x.appointmentId).length,waiting:journeys.filter(x=>x.queueStatus==='waiting').length,serving:journeys.filter(x=>x.queueStatus==='serving').length,onSite:journeys.filter(x=>!x.checkedOut).length};
+      const timing=practitioner?get("SELECT AVG(CASE WHEN q.calledAt IS NOT NULL THEN (julianday(q.calledAt)-julianday(q.checkedInAt))*1440 END) averageWaitMinutes, AVG(CASE WHEN q.status='completed' AND q.serviceStartedAt IS NOT NULL THEN (julianday(q.completedAt)-julianday(q.serviceStartedAt))*1440 END) averageServiceMinutes FROM queue_tickets q JOIN visitors v ON v.id=q.visitorId WHERE v.category='Patient' AND q.checkedInAt>=? AND q.checkedInAt<? AND v.hostId=?",from,to,user.employeeId):get("SELECT AVG(CASE WHEN q.calledAt IS NOT NULL THEN (julianday(q.calledAt)-julianday(q.checkedInAt))*1440 END) averageWaitMinutes, AVG(CASE WHEN q.status='completed' AND q.serviceStartedAt IS NOT NULL THEN (julianday(q.completedAt)-julianday(q.serviceStartedAt))*1440 END) averageServiceMinutes FROM queue_tickets q JOIN visitors v ON v.id=q.visitorId WHERE v.category='Patient' AND q.checkedInAt>=? AND q.checkedInAt<?",from,to);
+      const demand=practitioner?[]:all("SELECT host,purpose service,COUNT(*) total,COUNT(CASE WHEN status='arrived' THEN 1 END) arrived,COUNT(CASE WHEN status='no_show' THEN 1 END) noShow FROM appointments WHERE category='Patient' AND scheduledFor>=? AND scheduledFor<? GROUP BY host,purpose ORDER BY total DESC",from,to);
+      const services=practitioner?[]:all("SELECT s.id,s.name,s.active,s.acceptingTickets,s.maxWaiting,COUNT(CASE WHEN q.status='waiting' THEN 1 END) waiting FROM queue_services s LEFT JOIN queue_tickets q ON q.serviceId=s.id GROUP BY s.id ORDER BY s.name");
+      return json(res,200,{date,practitioner,stats:{...stats,...timing},appointments,journeys,demand,services});
+    }
+    if(route==='/api/appointments/journey-history'&&req.method==='GET'){
+      allow(user,['admin','receptionist','host']);if(settings().institutionType!=='healthcare')fail(403,'Healthcare demo only.');
+      const visit=get("SELECT id,hostId,checkedIn,checkedOut FROM visitors WHERE id=? AND category='Patient'",url.searchParams.get('id')||'');
+      if(!visit||(user.role==='host'&&(!user.employeeId||visit.hostId!==user.employeeId)))fail(404,'Patient journey not found.');
+      const events=all("SELECT e.at,e.action,e.details FROM queue_events e JOIN queue_tickets q ON q.id=e.ticketId WHERE q.visitorId=? ORDER BY e.at",visit.id).map(e=>{const data=JSON.parse(e.details||'{}');return {at:e.at,action:e.action,service: data.serviceId?get('SELECT name FROM queue_services WHERE id=?',data.serviceId)?.name||'':'',from:data.from||'',to:data.to||''};});
+      return json(res,200,[{at:visit.checkedIn,action:'visitor.checked_in',service:'',from:'',to:''},...events,...(visit.checkedOut?[{at:visit.checkedOut,action:'visitor.checked_out',service:'',from:'',to:''}]:[])]);
+    }
+    if(route==='/api/appointments/practitioner-action'&&req.method==='POST'){
+      allow(user,['host']);requireModule('queueEnabled');if(settings().institutionType!=='healthcare'||!user.employeeId)fail(403,'Practitioner access required.');
+      const input=await body(req),action=text(input,'action',true),ticketId=text(input,'ticketId',true);
+      const provider=get('SELECT * FROM employees WHERE id=? AND active=1 AND bookable=1',user.employeeId);
+      if(!provider)fail(403,'Bookable practitioner access required.');
+      const result=transaction(()=>{
+        const ticket=get("SELECT q.*,s.name serviceName FROM queue_tickets q JOIN visitors v ON v.id=q.visitorId JOIN queue_services s ON s.id=q.serviceId WHERE q.id=? AND v.hostId=? AND v.category='Patient' AND v.checkedOut IS NULL",ticketId,user.employeeId);
+        if(!ticket)fail(404,'Assigned ticket not found.');
+        version(input,ticket);
+        // Practitioner may operate only a queue explicitly matching an assigned appointment service.
+        if(!JSON.parse(provider.appointmentServices).includes(ticket.serviceName))fail(403,'Ticket has not been routed to an assigned consultation service.');
+        const at=now();let status=ticket.status;
+        if(action==='call'&&status==='waiting'){
+          const next=get("SELECT q.id FROM queue_tickets q JOIN visitors v ON v.id=q.visitorId WHERE q.serviceId=? AND v.hostId=? AND v.category='Patient' AND q.status='waiting' ORDER BY q.priority DESC,q.checkedInAt,q.id LIMIT 1",ticket.serviceId,user.employeeId);
+          if(next?.id!==ticket.id)fail(409,'Call the next assigned waiting ticket first.');
+          if(get("SELECT id FROM queue_tickets WHERE assignedUserId=? AND status IN ('called','serving') LIMIT 1",user.id))fail(409,'Finish the current consultation first.');
+          status='called';
+        }else if(action==='start'&&status==='called'&&ticket.assignedUserId===user.id)status='serving';
+        else if(action==='complete'&&status==='serving'&&ticket.assignedUserId===user.id)status='completed';
+        else if(action==='recall'&&status==='called'&&ticket.assignedUserId===user.id)status='called';
+        else fail(409,'That practitioner transition is not allowed.');
+        run('UPDATE queue_tickets SET status=?,desk=?,calledAt=?,serviceStartedAt=?,completedAt=?,assignedUserId=?,version=version+1 WHERE id=?',status,provider.consultationRoom,action==='call'?at:ticket.calledAt,action==='start'?at:ticket.serviceStartedAt,action==='complete'?at:ticket.completedAt,user.id,ticket.id);
+        run('INSERT INTO queue_events(ticketId,at,actorId,actorName,action,details) VALUES(?,?,?,?,?,?)',ticket.id,at,user.id,user.name,'queue.'+action,JSON.stringify({from:ticket.status,to:status,serviceId:ticket.serviceId}));
+        audit(user,'queue.practitioner_'+action,ticket.id,{from:ticket.status,to:status});
+        return publicTicket(get('SELECT * FROM queue_tickets WHERE id=?',ticket.id));
+      });
+      return json(res,200,result);
     }
     if(route==='/api/appointments/reference'&&req.method==='POST'){
       allow(user,operators);const input=await body(req),reference=text(input,'reference',true).toLowerCase();

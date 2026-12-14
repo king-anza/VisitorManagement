@@ -6,6 +6,7 @@
   @if(!online()||!serverReachable()){<div class="kiosk-connection" role="alert"><strong>{{t(online()?'serverUnavailable':'offline')}}</strong><span>{{t('connectionHelp')}}</span><button type="button" class="button secondary" (click)="loadConfig()">{{t('retry')}}</button></div>}
   @if(secondsRemaining()<=15){<div class="kiosk-timeout" role="status">{{t('clearWarning',{seconds:secondsRemaining()})}}</div>}
 
+  @if(config()?.institutionType==='healthcare'&&!ticket()){<nav class="row-actions" aria-label="Healthcare services"><a class="button secondary" href="/book">Book an appointment</a><a class="button secondary" href="/join-queue">Join queue remotely</a></nav><p>Already booked? Present your reference at reception. Walk-ins can join below. Use your private tracking link after joining.</p>}
   @if(ticket();as item){
     <section class="ticket-card" aria-live="polite" (pointerdown)="activity()">
       <div class="success">✓</div><p>{{t('inQueue')}}</p><h1>{{item.ticketNumber}}</h1><strong>{{t('keepNumber')}}</strong>

@@ -545,7 +545,7 @@ test('medical reception reference and walk-in journeys enforce privacy, queue ca
  const admin=f.client();await admin.setup();const config=(await admin.send('/api/settings')).data;
  assert.equal((await admin.send('/api/settings','PUT',{...config,institutionType:'healthcare'})).status,200);
  const host=await employee(admin,'Reception Host');
- const service=await admin.send('/api/queue/services','POST',{name:'Reception',prefix:'RX',estimatedMinutes:10,maxWaiting:1,priorityEnabled:true});assert.equal(service.status,201,JSON.stringify(service.data));
+ const service=await admin.send('/api/queue/services','POST',{name:'Reception',prefix:'RX',active:true,estimatedMinutes:10,maxWaiting:1,priorityEnabled:true});assert.equal(service.status,201,JSON.stringify(service.data));
  const input={name:'Demo Walk In',hostId:host.id,queueServiceId:service.data.id,requestKey:randomUUID(),priority:true,priorityReason:'Staff assistance'};
  const created=await admin.send('/api/appointments/walk-in','POST',input);assert.equal(created.status,201,JSON.stringify(created.data));assert.ok(created.data.queueTicketNumber);
  const repeated=await admin.send('/api/appointments/walk-in','POST',input);assert.equal(repeated.status,200);assert.equal(repeated.data.id,created.data.id);
@@ -562,5 +562,24 @@ test('medical reception reference and walk-in journeys enforce privacy, queue ca
  const booking=await admin.send('/api/appointments','POST',{name:'Reference Demo',hostId:host.id,purpose:'Consultation',category:'Patient',scheduledFor:new Date(Date.now()+3600000).toISOString()});assert.equal(booking.status,201);
  assert.equal((await anon.send('/api/appointments/reference','POST',{reference:booking.data.id})).status,401);
  assert.equal((await admin.send('/api/appointments/reference','POST',{reference:booking.data.id})).data.id,booking.data.id);
+ }finally{await f.close();}
+});
+
+
+test('medical dashboard scopes practitioners, preserves journey history and hides public service descriptions',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const initial=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...initial,institutionType:'healthcare'})).status,200);
+ const provider=await admin.send('/api/employees','POST',{name:'Demo Practitioner',bookable:true,consultationRoom:'Room 1',appointmentServices:['Consultation']});assert.equal(provider.status,201);
+ const other=await employee(admin,'Other Provider');await account(admin,'doctor','host',provider.data.id);const host=f.client();await host.login('doctor');
+ const service=await admin.send('/api/queue/services','POST',{name:'Consultation',prefix:'CON',active:true,estimatedMinutes:10,priorityEnabled:false});assert.equal(service.status,201);
+ const walk=async(name,hostId)=>admin.send('/api/appointments/walk-in','POST',{name,hostId,queueServiceId:service.data.id,requestKey:randomUUID()});
+ const own=await walk('Assigned Demo',provider.data.id),unassigned=await walk('Other Demo',other.id);assert.equal(own.status,201);assert.equal(unassigned.status,201);
+ const all=(await admin.send('/api/appointments/dashboard')).data;assert.equal(all.stats.walkIns,2);const mine=(await host.send('/api/appointments/dashboard')).data;assert.equal(mine.stats.walkIns,1);assert.equal(mine.journeys[0].name,'Assigned Demo');assert.equal(mine.services.length,0);
+ const otherTicket=all.journeys.find(j=>j.id===unassigned.data.id);assert.equal((await host.send('/api/appointments/practitioner-action','POST',{ticketId:otherTicket.ticketId,version:otherTicket.ticketVersion,action:'call'})).status,404);
+ assert.equal((await host.send('/api/appointments/journey-history?id='+unassigned.data.id)).status,404);
+ const ticket=mine.journeys[0];const called=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:ticket.ticketVersion,action:'call'});assert.equal(called.status,200,JSON.stringify(called.data));
+ const display=(await f.client().send('/api/kiosk/display')).data;assert.equal(display[0].service,'');assert.equal(display[0].name,undefined);
+ const started=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:called.data.version,action:'start'});assert.equal(started.status,200);const completed=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:started.data.version,action:'complete'});assert.equal(completed.status,200);
+ const history=(await host.send('/api/appointments/journey-history?id='+own.data.id)).data;assert.ok(history.some(x=>x.action==='queue.complete'));assert.equal((await f.client().send('/api/appointments/dashboard')).status,401);
  }finally{await f.close();}
 });

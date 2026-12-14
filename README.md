@@ -205,3 +205,6 @@ Browser checks use installed Chrome/Edge in headless mode with disposable test d
 SQLite API reference: [Node.js SQLite documentation](https://nodejs.org/api/sqlite.html).
 #   V i s i t o r M a n a g e m e n t  
  
+
+### Medical dashboard
+In healthcare mode open Medical dashboard for date-based appointments, walk-ins, current queue states, daily timing, demand and a summary CSV without patient names. Existing host accounts linked to active bookable employees see their own consultations only. Match a queue service name to an assigned appointment service before routing a patient to that practitioner; the practitioner can call the next assigned ticket, start, recall and complete, while reception handles transfers and checkout. The waiting-room screen omits service descriptions in healthcare mode. Appointment SMS/email delivery remains disabled until verified contact consent and a durable appointment-specific outbox are implemented.

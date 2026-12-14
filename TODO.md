@@ -44,19 +44,19 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M04.9 Provide private ticket tracking and estimated wait; explain that estimates can change, especially for clinical priority.
 
 #### M05 — Interfaces and operational dashboards
-- [ ] M05.1 Healthcare kiosk home: check in for appointment, walk-in, book and track queue.
-- [ ] M05.2 Reception dashboard: today's appointments, arrivals, patients waiting/serving, wait times and service availability.
-- [ ] M05.3 Practitioner workspace: own appointments/queue, call next, start, recall, transfer and complete; no clinical notes.
-- [ ] M05.4 Add practitioner/clinical operator roles, assigned-service and site access restrictions; verify unauthorised access is rejected by API.
-- [ ] M05.5 Waiting-room TV: neutral ticket numbers and room/desk only, voice announcement and accessible fallback; no patient names or sensitive service descriptions.
-- [ ] M05.6 Mobile and tablet layouts, clear empty/loading/error states, touch targets and keyboard accessibility.
+- [ ] M05.1 Healthcare kiosk home: check in for appointment, walk-in, book and track queue. **PARTIAL — TEST PENDING**: Healthcare kiosk guidance, public booking and remote queue links; self-service appointment check-in still outstanding.
+- [ ] M05.2 Reception dashboard: today's appointments, arrivals, patients waiting/serving, wait times and service availability. **PARTIAL — TEST PENDING**: Date-based dashboard metrics, appointments, arrivals, queues and average timings.
+- [ ] M05.3 Practitioner workspace: own appointments/queue, call next, start, recall, transfer and complete; no clinical notes. **PARTIAL — TEST PENDING**: Existing host role scoped to linked practitioner, assigned-service call/start/recall/complete; transfers remain at reception.
+- [ ] M05.4 Add practitioner/clinical operator roles, assigned-service and site access restrictions; verify unauthorised access is rejected by API. **PARTIAL — TEST PENDING**: Dedicated practitioner action API with employee/service checks; no new clinical role or site schema.
+- [ ] M05.5 Waiting-room TV: neutral ticket numbers and room/desk only, voice announcement and accessible fallback; no patient names or sensitive service descriptions. **PARTIAL — TEST PENDING**: Healthcare display hides service description server-side; neutral desk labels remain staff responsibility.
+- [ ] M05.6 Mobile and tablet layouts, clear empty/loading/error states, touch targets and keyboard accessibility. **PARTIAL — TEST PENDING**: Responsive metric grid and scrollable tables; accessibility audit outstanding.
 - [ ] M05.7 Use existing English/Afrikaans/isiZulu public language support; extend healthcare wording and add Tshivenda where translations are reviewed.
 
 #### M06 — Notifications and reporting
 - [ ] M06.1 Generic appointment confirmations, reminders, cancellation/rescheduling notifications with consent and contact verification; do not include clinical details.
 - [ ] M06.2 Reuse durable notification delivery/retry adapter; provider configuration, delivery status and safe failure handling.
-- [ ] M06.3 Reports: scheduled versus arrived, no-shows, walk-ins, queue wait/service times, abandonment and practitioner/service demand.
-- [ ] M06.4 Privacy-limited report exports and dashboard filters; restrict access to authorised staff.
+- [ ] M06.3 Reports: scheduled versus arrived, no-shows, walk-ins, queue wait/service times, abandonment and practitioner/service demand. **PARTIAL — TEST PENDING**: Daily appointment demand, arrivals, no-shows, walk-ins and wait/service averages; abandonment remains in existing queue report.
+- [ ] M06.4 Privacy-limited report exports and dashboard filters; restrict access to authorised staff. **PARTIAL — TEST PENDING**: Aggregate CSV export without patient names and date filter, dashboard role scoping.
 
 #### M07 — Demo preparation and acceptance
 - [ ] M07.1 Seed isolated fictional institution, practitioners, schedules, services, appointments and queue tickets; provide safe demo reset.
@@ -88,7 +88,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 - This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
 - `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
-- **Next batch:** verify combined booking + reception workflow; complete journey history, dashboards, notifications and demo readiness. If the test runner is unavailable, record the blocker and keep the checkbox open.
+- **Next batch:** verify booking/reception/dashboard workflows; safe demo seed, walkthrough, notification consent/outbox and POC readiness. If the test runner is unavailable, record the blocker and keep the checkbox open.
 - Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
 - Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 
@@ -497,3 +497,5 @@ This file tracks every improvement proposed in the product review. A checked box
 - The original check-in/check-out, overview, text search, status filters and CSV export form the existing baseline.
 
 CI 49320187661: backend failure in synthetic v10 migration fixture (v13 columns remained after downgrade); fixture corrected in reception batch. New workflow verification pending.
+
+CI 49321137981: 21/22 backend tests passed; walk-in fixture lacked required active flag on queue service. Fixed in dashboard batch. New CI pending. No appointment notification sending implemented.
