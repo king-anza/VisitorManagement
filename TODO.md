@@ -17,20 +17,20 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M01.4 Document and test migration/defaults for existing databases and institution settings. **PARTIAL — TEST PENDING**: institution defaults and persistence verified in CI 49309915782; module defaults and disabled endpoint tests added, documentation added to README; legacy module persistence verification outstanding.
 
 #### M02 — Practitioners and availability
-- [ ] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room. **BACKEND/BUILD PASSED — BROWSER RETEST PENDING**: CI 49311347759 passed migration/backend, unit tests and production build; browser attempted employee selection before options loaded. Added wait and practitioner UI coverage.
-- [ ] M02.2 Configure recurring working hours, breaks, appointment durations, buffers and slot capacity. **IMPLEMENTED — TEST PENDING**: per-day local start/end and optional break, practitioner duration/buffer/capacity, v12 migration, validation and regression tests; slot generation/enforcement in M02.4–M02.5.
-- [ ] M02.3 Configure leave, closures, holidays and one-off schedule overrides. **IMPLEMENTED — TEST PENDING**: institution-wide closure dates, per-practitioner unavailable or replacement working days, validation, legacy updates and persistence tests. Slot enforcement in M02.4–M02.5.
-- [ ] M02.4 Calculate available time slots using the institution timezone (Africa/Johannesburg default for demo); exclude past and unavailable slots.
-- [ ] M02.5 Enforce transactional overlap and capacity checks across staff and public booking, rescheduling and concurrent requests.
+- [x] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room. Verified by CI 49319182130 (backend, build, browser).
+- [x] M02.2 Configure recurring working hours, breaks, appointment durations, buffers and slot capacity. Verified by CI 49319182130 (backend, build, browser).
+- [x] M02.3 Configure leave, closures, holidays and one-off schedule overrides. Verified by CI 49319182130 (backend, build, browser).
+- [ ] M02.4 Calculate available time slots using the institution timezone (Africa/Johannesburg default for demo); exclude past and unavailable slots. **IMPLEMENTED — TEST PENDING**: SAST slot calculation, closure/leave/break and time filtering.
+- [ ] M02.5 Enforce transactional overlap and capacity checks across staff and public booking, rescheduling and concurrent requests. **IMPLEMENTED — TEST PENDING**: Shared transactional checks for managed staff/public bookings, capacity and room conflict checks; regression added.
 
 #### M03 — Appointment booking
-- [ ] M03.1 Build mobile-first public booking page: service, practitioner (or any available), date and time.
-- [ ] M03.2 Collect minimum necessary patient contact details and privacy acknowledgement; provide a staff-assisted alternative.
-- [ ] M03.3 Generate opaque booking reference and secure confirmation; never expose other bookings or patient identity in availability results.
-- [ ] M03.4 Support receptionist-created bookings, daily calendar/list, search and filters by practitioner/service/status.
-- [ ] M03.5 Support authorised cancellation and rescheduling, no-show and late-arrival handling, with audit history.
-- [ ] M03.6 Protect public booking and lookup with validation, rate limiting, idempotency, expiry and abuse controls.
-- [ ] M03.7 Show booking confirmation, arrival instructions and change/cancellation process.
+- [ ] M03.1 Build mobile-first public booking page: service, practitioner (or any available), date and time. **IMPLEMENTED — TEST PENDING**: Mobile public page /book, service/provider/date/time.
+- [ ] M03.2 Collect minimum necessary patient contact details and privacy acknowledgement; provide a staff-assisted alternative. **IMPLEMENTED — TEST PENDING**: Contact details and privacy acknowledgement; fictional-data demo and reception alternative.
+- [ ] M03.3 Generate opaque booking reference and secure confirmation; never expose other bookings or patient identity in availability results. **IMPLEMENTED — TEST PENDING**: Opaque reference and confirmation, limited public response.
+- [ ] M03.4 Support receptionist-created bookings, daily calendar/list, search and filters by practitioner/service/status. **PARTIAL — TEST PENDING**: Existing staff list/search, slot selector; dedicated date/service/status filters outstanding.
+- [ ] M03.5 Support authorised cancellation and rescheduling, no-show and late-arrival handling, with audit history. **PARTIAL — TEST PENDING**: Existing staff actions plus managed-slot rescheduling protection; late-arrival handling outstanding.
+- [ ] M03.6 Protect public booking and lookup with validation, rate limiting, idempotency, expiry and abuse controls. **PARTIAL — TEST PENDING**: Public opt-in, validation, rate limiting and idempotency; secure lookup/expiry and production abuse controls outstanding.
+- [ ] M03.7 Show booking confirmation, arrival instructions and change/cancellation process. **IMPLEMENTED — TEST PENDING**: On-screen confirmation and arrival/cancellation instructions.
 
 #### M04 — Appointment arrival and queue integration
 - [x] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused. Verified by CI 49309915782 (commit c533c3f76315d922738763232e312c4ee63d97db).
@@ -88,7 +88,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 - This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
 - `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
-- **Next batch:** verify M02.1–M02.3; implement M02.4 availability calculation, then M02.5 transactional overlap/capacity. If the test runner is unavailable, record the blocker and keep the checkbox open.
+- **Next batch:** verify combined M02.4–M03 workflow; complete staff filters, secure reference check-in and walk-in journey. If the test runner is unavailable, record the blocker and keep the checkbox open.
 - Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
 - Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 

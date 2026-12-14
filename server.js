@@ -16,9 +16,9 @@ const biometricProvider=createBiometricProvider();
 const notificationProvider=createQueueNotificationProvider();
 const biometricVerifications=new Map();
 const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
-const defaultSettings = { institutionType: 'corporate', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
+const defaultSettings = { institutionType: 'corporate', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], publicBookingEnabled:false, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
-const publicSettings = value => ({ institutionType: value.institutionType, visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
+const publicSettings = value => ({ institutionType: value.institutionType, visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, publicBookingEnabled:value.publicBookingEnabled, brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
 function requireModule(key) { if(settings()[key]===false) fail(403,'This module is disabled in workspace settings.'); }
@@ -145,9 +145,60 @@ function appointment(input, previous) {
   return { ...record, expectedDeparture: null, badgeCode: null, scheduledFor, expectedEnd };
 }
 const visitValues = record => [record.name, record.company, record.email, record.phone, record.hostId, record.host, record.department, record.purpose, record.category, record.vehicle, record.destination, record.expectedDeparture, record.badgeCode, record.escortRequired, record.escortName, record.inductionAcceptedAt, record.assistanceNotes, record.notes];
+// All demo slots use South African local time (UTC+02:00, no daylight saving).
+const localDate=value=>new Date(new Date(value).getTime()+7200000).toISOString().slice(0,10);
+const localTime=(date,minutes)=>new Date(Date.parse(date+'T00:00:00+02:00')+minutes*60000).toISOString();
+const clockMinutes=value=>Number(value.slice(0,2))*60+Number(value.slice(3));
+function slotDate(date){
+  if(!validLocalDate(date))fail(400,'Select a valid appointment date.');
+  const today=localDate(now()),last=localDate(Date.now()+90*86400000);
+  if(date<today||date>last)fail(400,'Choose a date within the next 90 days.');
+}
+function slotsFor(host,date,excludeId=''){
+  slotDate(date);
+  const configuration=settings();
+  if(!host.active||!host.bookable||configuration.closureDates.includes(date))return [];
+  const availability=JSON.parse(host.availability),exception=availability.overrides?.find(x=>x.date===date);
+  if(exception?.closed)return [];
+  const hours=exception||availability.days.find(x=>x.weekday===new Date(date+'T00:00:00Z').getUTCDay());
+  if(!hours)return [];
+  const {durationMinutes,bufferMinutes,capacity}=availability;
+  const segments=hours.breakStart?[[clockMinutes(hours.start),clockMinutes(hours.breakStart)],[clockMinutes(hours.breakEnd),clockMinutes(hours.end)]]:[[clockMinutes(hours.start),clockMinutes(hours.end)]];
+  const dayStart=localTime(date,0),dayEnd=localTime(date,1440);
+  const bookings=all("SELECT a.id,a.hostId,a.scheduledFor,a.expectedEnd,a.slotBuffer,a.slotManaged,e.consultationRoom FROM appointments a JOIN employees e ON e.id=a.hostId WHERE a.status IN ('expected','arrived') AND a.id<>? AND (a.hostId=? OR (e.consultationRoom<>'' AND lower(e.consultationRoom)=lower(?))) AND a.scheduledFor<? AND (a.expectedEnd IS NULL OR a.expectedEnd>=?)",excludeId,host.id,host.consultationRoom,dayEnd,new Date(Date.parse(dayStart)-120*60000).toISOString());
+  const slots=[];
+  for(const [start,end] of segments)for(let minute=start;minute+durationMinutes<=end;minute+=durationMinutes+bufferMinutes){
+    const from=localTime(date,minute),to=localTime(date,minute+durationMinutes),occupiedUntil=Date.parse(to)+bufferMinutes*60000;
+    if(from<=now())continue;
+    let used=0,blocked=false;
+    for(const booking of bookings){
+      const existingStart=Date.parse(booking.scheduledFor);
+      const existingEnd=booking.expectedEnd?Date.parse(booking.expectedEnd):existingStart+durationMinutes*60000;
+      if(existingStart>=occupiedUntil||existingEnd+(booking.slotBuffer||0)*60000<=Date.parse(from))continue;
+      if(booking.hostId===host.id&&booking.slotManaged&&booking.scheduledFor===from&&booking.expectedEnd===to)used++;else blocked=true;
+    }
+    if(!blocked&&used<capacity)slots.push({hostId:host.id,practitioner:host.name,room:host.consultationRoom,scheduledFor:from,expectedEnd:to,remaining:capacity-used});
+  }
+  return slots;
+}
+function enforceSlot(record,previous,force=false){
+  requireModule('appointmentsEnabled');
+  const host=get('SELECT * FROM employees WHERE id=?',record.hostId);
+  const managed=force||!!previous?.slotManaged||(settings().institutionType==='healthcare'&&!!host?.bookable);
+  if(!managed)return {managed:0,buffer:0};
+  if(!host?.active||!host.bookable||!JSON.parse(host.appointmentServices).includes(record.purpose))fail(400,'Select a bookable practitioner and assigned appointment service.');
+  const slot=slotsFor(host,localDate(record.scheduledFor),previous?.id||'').find(x=>x.scheduledFor===record.scheduledFor);
+  if(!slot)fail(409,'That appointment slot is no longer available. Select another time.');
+  if(record.expectedEnd&&record.expectedEnd!==slot.expectedEnd)fail(400,'Appointment end must match the selected slot.');
+  record.expectedEnd=slot.expectedEnd;record.destination=host.consultationRoom;
+  return {managed:1,buffer:JSON.parse(host.availability).bufferMinutes};
+}
+function bookingConfirmation(row){return {reference:row.id,practitioner:row.host,service:row.purpose,scheduledFor:row.scheduledFor,expectedEnd:row.expectedEnd,room:row.destination,status:row.status};}
+function requirePublicBooking(){const config=settings();if(!config.publicBookingEnabled||!config.appointmentsEnabled||config.institutionType!=='healthcare')fail(403,'Public demo booking is disabled. Contact reception.');}
+function limitPublicBooking(req,write){const key=req.socket.remoteAddress||'local',at=Date.now();for(const [k,v] of publicBookingRequests)if(v.until<=at)publicBookingRequests.delete(k);const entry=publicBookingRequests.get(key)||{until:at+60000,reads:0,writes:0};const field=write?'writes':'reads';if(++entry[field]>(write?12:120))fail(429,'Too many booking requests. Contact reception.');publicBookingRequests.set(key,entry);}
 const appointmentValues = record => [record.name, record.company, record.email, record.phone, record.hostId, record.host, record.department, record.purpose, record.category, record.vehicle, record.destination, record.escortRequired, record.escortName, record.inductionAcceptedAt, record.assistanceNotes, record.notes, record.scheduledFor, record.expectedEnd];
 function visible(record, user) {
-  const { requestKey, ...result } = record;
+  const { requestKey, bookingRequestHash, bookingPayloadHash, ...result } = record;
   if (!operators.includes(user.role)) { delete result.notes; if (user.role === 'host') delete result.assistanceNotes; if (user.role === 'security') { delete result.email; delete result.phone; } }
   return result;
 }
@@ -243,6 +294,7 @@ const failedLogins = new Map();
 const kioskRequests = new Map();
 const trackingRequests = new Map();
 const remoteQueueRequests = new Map();
+const publicBookingRequests = new Map();
 const dummyHash = await passwordHash('unavailable-account-dummy-password');
 const angularRoot = path.join(root, 'client', 'dist', 'client', 'browser');
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ico': 'image/x-icon', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -268,6 +320,43 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/health' && req.method === 'GET') { get('SELECT 1'); return json(res, 200, { status: 'ok' }); }
     if (route === '/api/auth/session' && req.method === 'GET') { const session = auth.session(req); return json(res, 200, { setupRequired: !get('SELECT id FROM users LIMIT 1'), user: session?.user || null, csrf: session?.csrf || null, settings: publicSettings(settings()) }); }
     if (route.startsWith('/api/kiosk/') || route.startsWith('/api/public/queue/')) requireModule('queueEnabled');
+    if(route.startsWith('/api/public/booking/')){
+      requirePublicBooking();limitPublicBooking(req,write);
+      if(route==='/api/public/booking/config'&&req.method==='GET'){
+        const c=settings(),practitioners=all('SELECT id,name,consultationRoom,appointmentServices FROM employees WHERE active=1 AND bookable=1 ORDER BY name').map(row=>({id:row.id,name:row.name,room:row.consultationRoom,services:JSON.parse(row.appointmentServices)}));
+        return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:'Africa/Johannesburg'});
+      }
+      if(route==='/api/public/booking/slots'&&req.method==='GET'){
+        const date=url.searchParams.get('date'),service=url.searchParams.get('service'),hostId=url.searchParams.get('hostId')||'';
+        slotDate(date);if(!service||service.length>80)fail(400,'Select a service.');
+        const hosts=all('SELECT * FROM employees WHERE active=1 AND bookable=1').filter(h=>(!hostId||h.id===hostId)&&JSON.parse(h.appointmentServices).includes(service));
+        return json(res,200,hosts.flatMap(h=>slotsFor(h,date)).sort((a,b)=>a.scheduledFor.localeCompare(b.scheduledFor)));
+      }
+      if(route==='/api/public/booking/create'&&req.method==='POST'){
+        const input=await body(req);requirePublicBooking();
+        if(input.privacyAccepted!==true)fail(400,'Acknowledge the privacy notice.');
+        const key=text(input,'requestKey',true);if(!/^[a-f0-9-]{36}$/.test(key))fail(400,'Invalid booking request key.');
+        const name=text(input,'name',true),phone=text(input,'phone',true),emailValue=email(input);
+        if(!/^[+0-9 ()-]{7,25}$/.test(phone))fail(400,'Provide a valid contact number.');
+        const hostId=text(input,'hostId',true),service=text(input,'service',true,80),scheduledFor=iso(input.scheduledFor,'appointment time');
+        const hash=createHash('sha256').update(key).digest('hex'),payloadHash=createHash('sha256').update(JSON.stringify([name,phone,emailValue,hostId,service,scheduledFor])).digest('hex');
+        const result=transaction(()=>{
+          const existing=get('SELECT * FROM appointments WHERE bookingRequestHash=?',hash);
+          if(existing){if(existing.bookingPayloadHash!==payloadHash)fail(409,'Booking request already used. Start another booking.');return {row:existing,repeated:true};}
+          const host=get('SELECT * FROM employees WHERE id=?',hostId);
+          if(!host?.active||!host.bookable)fail(400,'Select a bookable practitioner.');
+          const record={name,company:'',email:emailValue,phone,hostId,host:host.name,department:host.department,purpose:service,category:'Patient',vehicle:'',destination:host.consultationRoom,escortRequired:0,escortName:'',inductionAcceptedAt:null,assistanceNotes:'',notes:'',scheduledFor,expectedEnd:null};
+          const slot=enforceSlot(record,null,true),id=randomUUID(),profileId=randomUUID(),at=now();
+          // Public input cannot overwrite an existing visitor profile.
+          run('INSERT INTO visitor_profiles(id,name,company,email,phone,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',profileId,name,'',emailValue,phone,at,at);
+          run('INSERT INTO appointments(id,profileId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,scheduledFor,expectedEnd,createdAt,updatedAt,slotManaged,slotBuffer,bookingRequestHash,bookingPayloadHash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,profileId,...appointmentValues(record),at,at,slot.managed,slot.buffer,hash,payloadHash);
+          audit(null,'appointment.public_created',id,{scheduledFor,privacyAcceptedAt:at});
+          return {row:get('SELECT * FROM appointments WHERE id=?',id),repeated:false};
+        });
+        return json(res,result.repeated?200:201,bookingConfirmation(result.row));
+      }
+      fail(404,'Not found.');
+    }
     if (route === '/api/kiosk/config' && req.method === 'GET') {
       const configuration = settings(); return json(res, 200, { brandMark:configuration.brandMark, welcomeText:configuration.welcomeText, publicTheme:configuration.publicTheme, organisationName: configuration.organisationName, siteName: configuration.siteName, privacyNotice: configuration.privacyNotice, biometricNotice: configuration.biometricNotice, biometricAvailable:biometricProvider.configured, notificationAvailable:notificationProvider.configured, kioskTimeoutSeconds:configuration.kioskTimeoutSeconds, services: all("SELECT s.id,s.name,s.description,s.estimatedMinutes,s.priorityEnabled,s.acceptingTickets,s.pausedReason,s.maxWaiting,(SELECT COUNT(*) FROM queue_tickets q WHERE q.serviceId=s.id AND q.status='waiting') waiting FROM queue_services s WHERE s.active=1 ORDER BY s.name COLLATE NOCASE") });
     }
@@ -361,8 +450,11 @@ const server = http.createServer(async (req, res) => {
       const welcomeText=input.welcomeText===undefined?current.welcomeText:text(input,'welcomeText',false,250);
       const publicTheme=input.publicTheme===undefined?current.publicTheme:input.publicTheme;
       if(!['classic','blue','high-contrast'].includes(publicTheme))fail(400,'Invalid public theme.');
+      const publicBookingEnabled=input.publicBookingEnabled===undefined?current.publicBookingEnabled:input.publicBookingEnabled;
+      if(typeof publicBookingEnabled!=='boolean')fail(400,'Invalid public booking option.');
+      if(publicBookingEnabled&&(institutionType!=='healthcare'||!modules.appointmentsEnabled))fail(400,'Public demo booking requires healthcare mode and appointments enabled.');
       const closureDates=closureDatesFor(input.closureDates===undefined?current.closureDates:input.closureDates);
-      const next = { institutionType, ...modules, brandMark,welcomeText,publicTheme,closureDates, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
+      const next = { institutionType, ...modules, brandMark,welcomeText,publicTheme,closureDates,publicBookingEnabled, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
       return json(res, 200, next);
@@ -445,6 +537,12 @@ const server = http.createServer(async (req, res) => {
       const pattern = `%${q.replace(/[%_]/g, value => `\\${value}`)}%`;
       return json(res, 200, all("SELECT id,name,company,email,phone,visitCount,lastVisitAt,version FROM visitor_profiles WHERE name LIKE ? ESCAPE '\\' OR company LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' ORDER BY lastVisitAt DESC LIMIT 10", pattern, pattern, pattern, pattern));
     }
+    if(route==='/api/appointments/slots'&&req.method==='GET'){
+      allow(user,operators);const host=get('SELECT * FROM employees WHERE id=?',url.searchParams.get('hostId')||'');
+      if(!host)fail(404,'Practitioner not found.');
+      const excludeId=url.searchParams.get('excludeId')||'';
+      return json(res,200,slotsFor(host,url.searchParams.get('date'),excludeId));
+    }
     if (route === '/api/appointments' && req.method === 'GET') {
       const conditions = [], args = [];
       if (user.role === 'host') { conditions.push('hostId=?'); args.push(user.employeeId || ''); }
@@ -459,8 +557,9 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/appointments' && req.method === 'POST') {
       allow(user, operators); const input = await body(req), record = appointment(input), id = randomUUID(), createdAt = now();
       transaction(() => {
+        const slot=enforceSlot(record,null);
         const profile = profileFor(record, text(input, 'profileId') || null);
-        run('INSERT INTO appointments(id,profileId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,scheduledFor,expectedEnd,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, profile.id, ...appointmentValues(record), createdAt, createdAt);
+        run('INSERT INTO appointments(id,profileId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,scheduledFor,expectedEnd,createdAt,updatedAt,slotManaged,slotBuffer) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, profile.id, ...appointmentValues(record), createdAt, createdAt,slot.managed,slot.buffer);
         audit(user, 'appointment.created', id, { scheduledFor: record.scheduledFor });
       });
       return json(res, 201, visible(get('SELECT * FROM appointments WHERE id=?', id), user));
@@ -474,8 +573,10 @@ const server = http.createServer(async (req, res) => {
         if (previous.status !== 'expected') fail(409, 'Only expected appointments can be edited.');
         const record = appointment(input, previous), reason = text(input, 'reason', true, 300);
         transaction(() => {
+          const current=get('SELECT * FROM appointments WHERE id=?',previous.id);version(input,current);if(current.status!=='expected')fail(409,'Only expected appointments can be edited.');
+          const slot=enforceSlot(record,current);
           const profile = profileFor(record, text(input, 'profileId') || previous.profileId);
-          run('UPDATE appointments SET profileId=?,name=?,company=?,email=?,phone=?,hostId=?,host=?,department=?,purpose=?,category=?,vehicle=?,destination=?,escortRequired=?,escortName=?,inductionAcceptedAt=?,assistanceNotes=?,notes=?,scheduledFor=?,expectedEnd=?,version=version+1,updatedAt=? WHERE id=?', profile.id, ...appointmentValues(record), now(), previous.id);
+          run('UPDATE appointments SET profileId=?,name=?,company=?,email=?,phone=?,hostId=?,host=?,department=?,purpose=?,category=?,vehicle=?,destination=?,escortRequired=?,escortName=?,inductionAcceptedAt=?,assistanceNotes=?,notes=?,scheduledFor=?,expectedEnd=?,slotManaged=?,slotBuffer=?,version=version+1,updatedAt=? WHERE id=?', profile.id, ...appointmentValues(record),slot.managed,slot.buffer, now(), previous.id);
           audit(user, 'appointment.updated', previous.id, { reason });
         });
         return json(res, 200, visible(get('SELECT * FROM appointments WHERE id=?', previous.id), user));

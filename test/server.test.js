@@ -514,3 +514,27 @@ test('institution closure dates and practitioner date exceptions are validated a
  await f.stop();await f.start();const reopened=f.client();await reopened.login('admin');assert.deepEqual((await reopened.send('/api/settings')).data.closureDates,closureDates);assert.deepEqual((await reopened.send('/api/employees')).data.find(x=>x.id===created.data.id).availability.overrides,overrides);
  }finally{await f.close();}
 });
+
+
+test('public and staff appointments share slot protection, closure rules and safe idempotency',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const config=(await admin.send('/api/settings')).data;const anonymous=f.client();
+ assert.equal((await anonymous.send('/api/public/booking/config')).status,403);
+ const future=new Date(Date.now()+7*86400000),date=future.toISOString().slice(0,10),weekday=new Date(date+'T00:00:00Z').getUTCDay();
+ const enabled=await admin.send('/api/settings','PUT',{...config,institutionType:'healthcare',publicBookingEnabled:true});assert.equal(enabled.status,200);
+ const availability={days:[{weekday,start:'08:00',end:'11:00',breakStart:'09:00',breakEnd:'09:30'}],durationMinutes:30,bufferMinutes:0,capacity:1};
+ const provider=await admin.send('/api/employees','POST',{name:'Demo Provider',bookable:true,consultationRoom:'Room 1',appointmentServices:['Consultation'],availability});assert.equal(provider.status,201);
+ const query=new URLSearchParams({date,service:'Consultation',hostId:provider.data.id});
+ const available=await anonymous.send('/api/public/booking/slots?'+query);assert.equal(available.status,200);assert.equal(available.data.length,5);assert.ok(available.data.every(x=>!('name'in x)&&!('phone'in x)));
+ const first=available.data[0],payload={name:'Demo Patient',phone:'0123456789',privacyAccepted:true,hostId:provider.data.id,service:'Consultation',scheduledFor:first.scheduledFor,requestKey:randomUUID()};
+ const simultaneous=await Promise.all([anonymous.send('/api/public/booking/create','POST',payload),anonymous.send('/api/public/booking/create','POST',{...payload,requestKey:randomUUID()})]);assert.deepEqual(simultaneous.map(x=>x.status).sort(),[201,409]);
+ const winner=simultaneous.find(x=>x.status===201);assert.ok(winner.data.reference);assert.equal(winner.data.name,undefined);
+ // Same key is idempotent when it was the successful request.
+ const retry=await anonymous.send('/api/public/booking/create','POST',payload);assert.ok([200,409].includes(retry.status));
+ const staff=await admin.send('/api/appointments','POST',{name:'Staff Demo',hostId:provider.data.id,purpose:'Consultation',category:'Patient',scheduledFor:first.scheduledFor});assert.equal(staff.status,409);
+ const list=await admin.send('/api/appointments?status=all');const created=list.data.find(x=>x.id===winner.data.reference);assert.equal(created.slotManaged,1);assert.equal(created.bookingRequestHash,undefined);
+ const cancelled=await admin.send('/api/appointments/'+created.id+'/cancel','POST',{version:created.version,reason:'Demo cancellation'});assert.equal(cancelled.status,200);
+ assert.equal((await anonymous.send('/api/public/booking/slots?'+query)).data.length,5);
+ const settings=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...settings,closureDates:[date]})).status,200);assert.deepEqual((await anonymous.send('/api/public/booking/slots?'+query)).data,[]);
+ }finally{await f.close();}
+});

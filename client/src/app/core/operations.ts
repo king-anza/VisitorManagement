@@ -1,12 +1,16 @@
 import { inject, Injectable } from '@angular/core';
 import { Api } from './api';
-import { Appointment, AuditEntry, Backup, Emergency, EmergencyVisitor, Employee, Page, PublicSettings, RetentionPreview, Visitor, VisitorProfile, WorkspaceUser } from './models';
+import { Appointment, AppointmentSlot, BookingConfig, BookingConfirmation, AuditEntry, Backup, Emergency, EmergencyVisitor, Employee, Page, PublicSettings, RetentionPreview, Visitor, VisitorProfile, WorkspaceUser } from './models';
 
 type Payload = Record<string, unknown>;
 @Injectable({ providedIn: 'root' })
 export class Operations {
   private readonly api = inject(Api);
   profiles(q:string):Promise<VisitorProfile[]>{return this.api.get(`/api/visitor-profiles?${new URLSearchParams({q})}`);}
+  bookingConfig():Promise<BookingConfig>{return this.api.get('/api/public/booking/config');}
+  publicSlots(date:string,service:string,hostId:string):Promise<AppointmentSlot[]>{return this.api.get(`/api/public/booking/slots?${new URLSearchParams({date,service,hostId})}`);}
+  bookPublic(value:Payload):Promise<BookingConfirmation>{return this.api.post('/api/public/booking/create',value);}
+  appointmentSlots(date:string,hostId:string,excludeId=''):Promise<AppointmentSlot[]>{return this.api.get(`/api/appointments/slots?${new URLSearchParams({date,hostId,excludeId})}`);}
   appointments(status='all'):Promise<Appointment[]>{return this.api.get(`/api/appointments?${new URLSearchParams({status})}`);}
   saveAppointment(value:Payload,id?:string):Promise<Appointment>{return id?this.api.put(`/api/appointments/${id}`,value):this.api.post('/api/appointments',value);}
   appointmentAction(item:Appointment,action:'arrive'|'cancel'|'no-show',extra:Payload={}):Promise<Appointment|(Visitor & {queueTicketNumber?:string})>{return this.api.post(`/api/appointments/${item.id}/${action}`,{version:item.version,...extra});}

@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { adminGuard, authGuard, guestGuard, moduleGuard, safetyGuard } from './core/session.guard';
 
 export const routes: Routes = [
+  { path: 'book', loadComponent:()=>import('./features/public-booking/public-booking').then(m=>m.PublicBooking) },
   { path: 'kiosk', loadComponent: () => import('./features/kiosk/kiosk').then(m => m.Kiosk) },
   { path: 'join-queue', loadComponent: () => import('./features/remote-queue/remote-queue').then(m => m.RemoteQueue) },
   { path: 'queue-display', loadComponent: () => import('./features/queue-display/queue-display').then(m => m.QueueDisplay) },
