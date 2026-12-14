@@ -4,6 +4,11 @@ import { SessionResponse, WorkspaceUser } from './models';
 @Injectable({providedIn:'root'})
 export class Session {
   private readonly api=inject(Api); readonly user=signal<WorkspaceUser|null>(null); readonly settings=signal<SessionResponse['settings']|null>(null); readonly setupRequired=signal(false); readonly authenticated=computed(()=>!!this.user());
+  moduleVisible(module:'visitors'|'appointments'|'queue'):boolean {
+    const user=this.user(), settings=this.settings();
+    if(!user || settings?.[`${module}Enabled`]===false)return false;
+    return module!=='queue'||['admin','receptionist','security'].includes(user.role);
+  }
   async load():Promise<SessionResponse>{const value=await this.api.get<SessionResponse>('/api/auth/session');this.apply(value);return value;}
   async login(username:string,password:string):Promise<void>{const value=await this.api.post<Pick<SessionResponse,'user'|'csrf'>>('/api/auth/login',{username,password});this.user.set(value.user);this.api.csrf.set(value.csrf);await this.load();}
   async setup(name:string,username:string,password:string):Promise<void>{const value=await this.api.post<Pick<SessionResponse,'user'|'csrf'>>('/api/auth/setup',{name,username,password});this.user.set(value.user);this.api.csrf.set(value.csrf);await this.load();}

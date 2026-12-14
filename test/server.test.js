@@ -408,3 +408,68 @@ test('appointment arrival issues a linked staff queue ticket atomically', async 
     const anonymous=f.client();assert.equal((await anonymous.send(`/api/appointments/${second.id}/arrive`,'POST',{version:second.version,requestKey:randomUUID(),queueServiceId:service.data.id})).status,401);
   } finally { await f.close(); }
 });
+
+test('workspace healthcare configuration preserves old settings and enforces independent modules', async () => {
+  const f = await fixture();
+  try {
+    const admin = f.client(); await admin.setup();
+    const original = (await admin.send('/api/settings')).data;
+    assert.equal(original.institutionType, 'corporate');
+    assert.deepEqual([original.visitorsEnabled, original.appointmentsEnabled, original.queueEnabled], [true, true, true]);
+    const host = await employee(admin);
+    await account(admin, 'demo.reception', 'receptionist');
+    const receptionist = f.client(); await receptionist.login('demo.reception');
+    const legacy = {...original, organisationName:'Existing reception', categories:['Visitor','Contractor']};
+    for(const key of ['institutionType','visitorsEnabled','appointmentsEnabled','queueEnabled','welcomeText','logoPath','displayTheme'])delete legacy[key];
+    const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
+    try{db.prepare("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(legacy));}finally{db.close();}
+    const migrated=(await admin.send('/api/settings')).data;
+    assert.equal(migrated.organisationName,'Existing reception');
+    assert.deepEqual(migrated.categories,['Visitor','Contractor']);
+    assert.deepEqual([migrated.visitorsEnabled,migrated.appointmentsEnabled,migrated.queueEnabled],[true,true,true]);
+    assert.equal((await receptionist.send('/api/settings','PUT',migrated)).status,403);
+    assert.equal((await admin.send('/api/settings','PUT',{...migrated,queueEnabled:'off'})).status,400);
+    assert.equal((await admin.send('/api/settings','PUT',{...migrated,logoPath:'https://example.test/logo.svg'})).status,400);
+    const service=await admin.send('/api/queue/services','POST',{name:'Reception',description:'General arrivals',prefix:'RX',active:true,acceptingTickets:true,maxWaiting:5,slaMinutes:15,estimatedMinutes:10,priorityEnabled:true});
+    assert.equal(service.status,201);
+    const keep=await visitor(admin,host.id);
+    const update=await admin.send('/api/settings','PUT',{...migrated,institutionType:'healthcare',logoPath:'/branding/flow-demo.svg',welcomeText:'Use reception if you need help.',displayTheme:'calm',visitorsEnabled:false,queueEnabled:false});
+    assert.equal(update.status,200,JSON.stringify(update.data));
+    const available=(await admin.send('/api/auth/session')).data.settings;
+    assert.deepEqual(available.categories,['Visitor','Contractor','Patient']);
+    assert.equal(available.displayTheme,'calm');
+    assert.equal((await admin.send('/api/visitors')).status,403);
+    assert.equal((await admin.send('/api/queue/services')).status,403);
+    assert.equal((await admin.send('/api/safety/onsite')).status,200);
+    const booked=await receptionist.send('/api/appointments','POST',{name:'Fictional appointment',hostId:host.id,purpose:'Demo',category:'Patient',scheduledFor:new Date(Date.now()+3600000).toISOString()});
+    assert.equal(booked.status,201);
+    const arrival=await receptionist.send(`/api/appointments/${booked.data.id}/arrive`,'POST',{version:booked.data.version,requestKey:randomUUID(),queueServiceId:service.data.id});
+    assert.equal(arrival.status,403);
+    assert.ok((await admin.send('/api/appointments?status=expected')).data.some(x=>x.id===booked.data.id));
+    const anonymous=f.client();
+    const queueConfig=(await anonymous.send('/api/kiosk/config')).data;
+    assert.equal(queueConfig.logoPath,'/branding/flow-demo.svg');
+    assert.deepEqual(queueConfig.services,[]);
+    assert.equal((await anonymous.send('/api/kiosk/tickets','POST',{})).status,403);
+    assert.deepEqual((await anonymous.send('/api/kiosk/display')).data,[]);
+    await f.stop();await f.start();
+    const reloaded=(await admin.send('/api/settings')).data;
+    assert.equal(reloaded.institutionType,'healthcare');
+    assert.equal(reloaded.visitorsEnabled,false);
+    assert.equal(reloaded.welcomeText,'Use reception if you need help.');
+    const queuesOnly=await admin.send('/api/settings','PUT',{...reloaded,appointmentsEnabled:false,queueEnabled:true});
+    assert.equal(queuesOnly.status,200);
+    assert.equal((await admin.send('/api/appointments')).status,403);
+    assert.equal((await anonymous.send('/api/kiosk/biometric/verify','POST',{})).status,403);
+    const ticket=await anonymous.send('/api/kiosk/tickets','POST',{name:'Fictional walk-in',serviceId:service.data.id,requestKey:randomUUID(),identification:'9001015009087',verificationMethod:'camera',priority:true});
+    assert.equal(ticket.status,201);
+    const queued=(await admin.send('/api/queue/tickets')).data.find(x=>x.id===ticket.data.id);
+    assert.equal(queued.verificationMethod,'manual');
+    assert.equal(queued.identificationLast4,'');
+    assert.equal(queued.priority,0);
+    const reset=await admin.send('/api/settings','PUT',{...queuesOnly.data,institutionType:'corporate',visitorsEnabled:true,appointmentsEnabled:true});
+    assert.equal(reset.status,200);
+    assert.equal((await admin.send(`/api/visitors/${keep.id}`)).status,200);
+    assert.deepEqual((await anonymous.send('/api/auth/session')).data.settings.categories,['Visitor','Contractor']);
+  } finally {await f.close();}
+});

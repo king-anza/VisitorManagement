@@ -15,6 +15,8 @@ export class Settings implements OnInit {
   readonly busy=signal(false);
   readonly form=this.fb.nonNullable.group({
     organisationName:['',Validators.required],siteName:['',Validators.required],
+    institutionType:['corporate'],visitorsEnabled:[true],appointmentsEnabled:[true],queueEnabled:[true],
+    welcomeText:['',Validators.maxLength(160)],logoPath:['',Validators.maxLength(120)],displayTheme:['standard'],
     privacyNotice:['',Validators.required],biometricNotice:['',Validators.required],
     categories:['',Validators.required],company:[false],email:[false],phone:[false],
     destination:[false],expectedDeparture:[false],vehicle:[false],
@@ -31,6 +33,8 @@ export class Settings implements OnInit {
       const required=new Set(s.requiredFields);
       this.form.reset({
         organisationName:s.organisationName,siteName:s.siteName,privacyNotice:s.privacyNotice,
+        institutionType:s.institutionType,visitorsEnabled:s.visitorsEnabled,appointmentsEnabled:s.appointmentsEnabled,queueEnabled:s.queueEnabled,
+        welcomeText:s.welcomeText,logoPath:s.logoPath,displayTheme:s.displayTheme,
         biometricNotice:s.biometricNotice||'Biometric verification is optional. You may choose manual assistance instead.',
         categories:s.categories.join('\n'),company:required.has('company'),email:required.has('email'),
         phone:required.has('phone'),destination:required.has('destination'),
@@ -46,12 +50,14 @@ export class Settings implements OnInit {
     try{
       const v=this.form.getRawValue();
       const fields=['company','email','phone','destination','expectedDeparture','vehicle'].filter(k=>v[k as keyof typeof v]===true);
-      const saved=await this.api.saveSettings({
+      await this.api.saveSettings({
         organisationName:v.organisationName,siteName:v.siteName,privacyNotice:v.privacyNotice,
+        institutionType:v.institutionType,visitorsEnabled:v.visitorsEnabled,appointmentsEnabled:v.appointmentsEnabled,queueEnabled:v.queueEnabled,
+        welcomeText:v.welcomeText,logoPath:v.logoPath,displayTheme:v.displayTheme,
         biometricNotice:v.biometricNotice,categories:v.categories.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),
         requiredFields:fields,capacityLimit:v.capacityLimit,retentionDays:v.retentionDays,queueRetentionDays:v.queueRetentionDays,kioskTimeoutSeconds:v.kioskTimeoutSeconds
       });
-      this.session.settings.set(saved);this.message.set('Workspace settings saved.');await this.load();
+      await this.session.load();this.message.set('Workspace settings saved.');await this.load();
     }catch(e){this.fail(e);}finally{this.busy.set(false);}
   }
   async runRetention():Promise<void>{

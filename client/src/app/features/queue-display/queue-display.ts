@@ -1,5 +1,5 @@
 ﻿import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
-import { QueueTicket } from '../../core/models';
+import { KioskConfig, QueueTicket } from '../../core/models';
 import { QueueApi } from '../../core/queue';
 
 type DisplayTicket=Pick<QueueTicket,'ticketNumber'|'status'|'desk'>&{service:string};
@@ -7,6 +7,7 @@ type DisplayTicket=Pick<QueueTicket,'ticketNumber'|'status'|'desk'>&{service:str
 @Component({selector:'app-queue-display',standalone:true,templateUrl:'./queue-display.html',styleUrl:'./queue-display.css'})
 export class QueueDisplay implements OnInit,OnDestroy {
   private readonly api=inject(QueueApi);
+  readonly brand=signal<KioskConfig|null>(null);
   readonly items=signal<DisplayTicket[]>([]);
   readonly time=signal(new Date());
   readonly announcements=signal(localStorage.getItem('queue-announcements')==='1');
@@ -14,7 +15,7 @@ export class QueueDisplay implements OnInit,OnDestroy {
   private seen=new Set<string>();
   private timer?:number;
 
-  ngOnInit():void{void this.load();this.timer=window.setInterval(()=>void this.load(),5000);}
+  ngOnInit():void{void this.api.kioskConfig().then(s=>this.brand.set(s)).catch(()=>{});void this.load();this.timer=window.setInterval(()=>void this.load(),5000);}
   ngOnDestroy():void{clearInterval(this.timer);window.speechSynthesis?.cancel();}
   toggleAnnouncements():void{this.announcements.update(v=>!v);localStorage.setItem('queue-announcements',this.announcements()?'1':'0');if(this.announcements()){const current=this.items().find(x=>x.status==='called');if(current)this.speak(current);}}
   async load():Promise<void>{

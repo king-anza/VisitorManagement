@@ -17,6 +17,14 @@ npm.cmd start
 
 The app binds to the local computer (`127.0.0.1`). It does not publish the visitor database or create a network service for other devices.
 
+## Healthcare workspace demo
+
+Use **Settings → Institution and modules** as an administrator. Choose **Healthcare demo**, set the organisation and reception names, and choose which of Visitors, Appointments and Queues are visible. Use a fictional welcome message and a built-in screen theme. To set a logo, add a trusted SVG or PNG under `client/public/branding`, rebuild, and enter its `/branding/filename.svg` path in Settings. The fixture `/branding/flow-demo.svg` is included. No external image address is accepted.
+
+Existing SQLite databases keep their saved names, categories and records. Missing workspace settings default to Corporate, the standard theme and all three modules on; no new database table or schema migration is needed. The Patient category is available in healthcare mode only unless a corporate administrator explicitly configures that category. Turning modules off blocks their normal API routes without removing data. Safety and checkout remain available for existing on-site records, and people with existing private queue links can still check or cancel their tickets. Healthcare kiosk arrivals use manual entry; scanner, biometric and visitor-selected priority controls are not part of this demo. Use synthetic data only, not real patients.
+
+On Linux, use `npm --prefix client ci` followed by `npm --prefix client run build`. For local verification, run `npm test` and `BROWSER_PATH=/path/to/chrome npm run test:browser`.
+
 ## Angular architecture
 
 The Angular workspace lives in `client/` and uses a standalone root component, strict TypeScript, Angular CLI production builds and hashed bundles. The Node server serves `client/dist/client/browser` and keeps all data operations under `/api`.
@@ -197,5 +205,6 @@ Browser checks use installed Chrome/Edge in headless mode with disposable test d
 [TODO.md](TODO.md) is the complete improvement backlog. Checked items are implemented; unchecked items remain planned. The reception, administration and self-service queue foundations are implemented. Invitations, notifications, QR check-in, advanced hardware adapters, multi-site features and external integrations remain later milestones.
 
 SQLite API reference: [Node.js SQLite documentation](https://nodejs.org/api/sqlite.html).
-#   V i s i t o r M a n a g e m e n t  
+#   V i s i t o r M a n a g e m e n t 
+ 
  

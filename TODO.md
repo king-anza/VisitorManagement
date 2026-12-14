@@ -11,10 +11,10 @@ This file tracks every improvement proposed in the product review. A checked box
 ### P0 — Working medical centre demonstration
 
 #### M01 — Configuration and shared architecture
-- [ ] M01.1 Configure institution type and independent visitor, appointment and queue module switches; preserve existing corporate defaults.
-- [ ] M01.2 Configure institution name, logo, welcome text, neutral terminology, branding and kiosk/display theme.
-- [ ] M01.3 Add healthcare navigation, patient category and role-aware module visibility with server-side enforcement.
-- [ ] M01.4 Document and test migration/defaults for existing databases and institution settings.
+- [x] M01.1 Configure institution type and independent visitor, appointment and queue module switches; preserve existing corporate defaults.
+- [x] M01.2 Configure institution name, logo, welcome text, neutral terminology, branding and kiosk/display theme.
+- [x] M01.3 Add healthcare navigation, patient category and role-aware module visibility with server-side enforcement.
+- [x] M01.4 Document and test migration/defaults for existing databases and institution settings.
 
 #### M02 — Practitioners and availability
 - [ ] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room.
@@ -88,7 +88,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 - This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
 - `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
-- **Next batch:** M01.1–M01.4 (configuration), then M02 (availability/slot protection). Use disposable data and leave any unverified item open.
+- **Next batch:** M02 (practitioners, availability and slot protection). M01 verified with 15 backend tests and Chromium smoke using fictional data; real patient use is not approved.
 - Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
 - Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 

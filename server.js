@@ -6,6 +6,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { openStore } from './lib/store.js';
 import { createAuth, passwordHash, verifyPassword, publicUser, roles } from './lib/auth.js';
 import { createBiometricProvider } from './lib/biometric.js';
+import { workspaceDefaults, workspaceInput, workspaceCategories, publicWorkspace } from './lib/workspace.js';
 import { createQueueNotificationProvider } from './lib/queue-notifications.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -15,9 +16,9 @@ const auth = createAuth(store);
 const biometricProvider=createBiometricProvider();
 const notificationProvider=createQueueNotificationProvider();
 const biometricVerifications=new Map();
-const defaultSettings = { organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
+const defaultSettings = { ...workspaceDefaults, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
-const publicSettings = value => ({ organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
+const publicSettings = value => ({ ...publicWorkspace(value), organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: workspaceCategories(value), requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
 const allow = (user, permitted) => { if (!permitted.includes(user.role)) fail(403, 'Your role does not permit this action.'); };
@@ -52,7 +53,7 @@ function visitor(input, previous) {
   const sameHost = previous?.hostId === hostId;
   const category = text(input, 'category') || 'Visitor';
   const configuration = settings();
-  if (!configuration.categories.includes(category)) fail(400, 'Invalid visitor category.');
+  if (!workspaceCategories(configuration).includes(category)) fail(400, 'Invalid visitor category.');
   if (input.escortRequired != null && typeof input.escortRequired !== 'boolean' && ![0, 1].includes(input.escortRequired)) fail(400, 'Invalid escort requirement.');
   if (input.inductionAccepted != null && typeof input.inductionAccepted !== 'boolean') fail(400, 'Invalid induction acknowledgement.');
   const expectedDeparture = input.expectedDeparture ? iso(input.expectedDeparture, 'expected departure') : null;
@@ -136,6 +137,12 @@ let notificationProcessing=false;
 async function processQueueNotifications(){if(notificationProcessing||!notificationProvider.configured)return;notificationProcessing=true;try{for(const item of all("SELECT * FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? ORDER BY createdAt LIMIT 10",now())){try{const result=await notificationProvider.send({channel:'sms',destination:item.destination,message:item.message,event:item.event,reference:item.ticketId});run("UPDATE queue_notifications SET status='sent',attempts=attempts+1,providerReference=?,lastError='',sentAt=? WHERE id=?",result.reference,now(),item.id);}catch(error){const attempts=item.attempts+1,failed=error?.permanent||attempts>=5,next=new Date(Date.now()+Math.min(60,2**attempts)*60000).toISOString();run('UPDATE queue_notifications SET status=?,attempts=?,nextAttemptAt=?,lastError=? WHERE id=?',failed?'failed':'pending',attempts,next,String(error?.message||'Delivery failed').slice(0,300),item.id);}}}finally{notificationProcessing=false;if(notificationProvider.configured&&get("SELECT id FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? LIMIT 1",now()))setTimeout(()=>void processQueueNotifications(),0);}}
 function trackingStatus(ticket){const service=get('SELECT name,estimatedMinutes FROM queue_services WHERE id=?',ticket.serviceId);let position=0;if(ticket.status==='waiting')position=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting' AND (priority>? OR (priority=? AND checkedInAt<?))",ticket.serviceId,ticket.priority,ticket.priority,ticket.checkedInAt).count+1;const activeAhead=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status IN ('called','serving')",ticket.serviceId).count;return {id:ticket.id,ticketNumber:ticket.ticketNumber,service:service.name,status:ticket.status,desk:ticket.desk,position,estimatedWaitMinutes:ticket.status==='waiting'?Math.max(0,(position-1+activeAhead)*service.estimatedMinutes):0,checkedInAt:ticket.checkedInAt,calledAt:ticket.calledAt,completedAt:ticket.completedAt};}
 function createQueueTicket(input, actor = null, source = 'kiosk', linkedVisitId = null) {
+  const workspace = settings();
+  if (!workspace.queueEnabled) fail(403, 'The queue module is disabled.');
+  if (workspace.institutionType === 'healthcare') {
+    input = { ...input, verificationMethod: 'manual', identification: '', biometricToken: '', biometricConsent: false };
+    if (source !== 'staff') input.priority = false;
+  }
   if(!['kiosk','remote','staff'].includes(source))fail(400,'Invalid queue source.');
   const service = get('SELECT * FROM queue_services WHERE id=? AND active=1 AND acceptingTickets=1', text(input, 'serviceId', true)); if (!service) fail(409, 'That service is not currently accepting tickets.');
   const name = text(input, 'name', true), phone = text(input, 'phone'), method = text(input, 'verificationMethod') || 'manual';
@@ -207,14 +214,18 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/health' && req.method === 'GET') { get('SELECT 1'); return json(res, 200, { status: 'ok' }); }
     if (route === '/api/auth/session' && req.method === 'GET') { const session = auth.session(req); return json(res, 200, { setupRequired: !get('SELECT id FROM users LIMIT 1'), user: session?.user || null, csrf: session?.csrf || null, settings: publicSettings(settings()) }); }
     if (route === '/api/kiosk/config' && req.method === 'GET') {
-      const configuration = settings(); return json(res, 200, { organisationName: configuration.organisationName, siteName: configuration.siteName, privacyNotice: configuration.privacyNotice, biometricNotice: configuration.biometricNotice, biometricAvailable:biometricProvider.configured, notificationAvailable:notificationProvider.configured, kioskTimeoutSeconds:configuration.kioskTimeoutSeconds, services: all("SELECT s.id,s.name,s.description,s.estimatedMinutes,s.priorityEnabled,s.acceptingTickets,s.pausedReason,s.maxWaiting,(SELECT COUNT(*) FROM queue_tickets q WHERE q.serviceId=s.id AND q.status='waiting') waiting FROM queue_services s WHERE s.active=1 ORDER BY s.name COLLATE NOCASE") });
+      const configuration = settings(); return json(res, 200, { ...publicWorkspace(configuration), organisationName: configuration.organisationName, siteName: configuration.siteName, privacyNotice: configuration.privacyNotice, biometricNotice: configuration.biometricNotice, biometricAvailable:configuration.queueEnabled && configuration.institutionType !== 'healthcare' && biometricProvider.configured, notificationAvailable:configuration.queueEnabled && notificationProvider.configured, kioskTimeoutSeconds:configuration.kioskTimeoutSeconds, services: configuration.queueEnabled ? all("SELECT s.id,s.name,s.description,s.estimatedMinutes,s.priorityEnabled,s.acceptingTickets,s.pausedReason,s.maxWaiting,(SELECT COUNT(*) FROM queue_tickets q WHERE q.serviceId=s.id AND q.status='waiting') waiting FROM queue_services s WHERE s.active=1 ORDER BY s.name COLLATE NOCASE") : [] });
     }
+    if (route === '/api/kiosk/display' && !settings().queueEnabled && req.method === 'GET') return json(res, 200, []);
+    if (['/api/kiosk/tickets', '/api/kiosk/biometric/verify', '/api/public/queue/tickets'].includes(route) && !settings().queueEnabled) fail(403, 'The queue module is disabled.');
     if(route==='/api/kiosk/biometric/verify'&&req.method==='POST'){
+      if(settings().institutionType === 'healthcare') fail(403,'Use manual assistance in healthcare mode.');
       if(!biometricProvider.configured)fail(503,'Biometric verification is not configured. Use card or manual assistance.');const input=await body(req,750000);if(input.consent!==true)fail(400,'Explicit biometric consent is required.');if(typeof input.image!=='string'||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(input.image)||input.image.length>700000)fail(400,'Provide a valid camera image.');const identification=identity(input.identification),result=await biometricProvider.verify({image:input.image,identificationHash:identification.hash});if(!result.verified)fail(401,'Biometric verification did not match. Use manual assistance.');const token=randomUUID();biometricVerifications.set(token,{expiresAt:Date.now()+2*60000,identificationHash:identification.hash});return json(res,200,{verified:true,token,expiresInSeconds:120});
     }
     if (route === '/api/kiosk/tickets' && req.method === 'POST') {
       const key = req.socket.remoteAddress || 'local', at = Date.now(), recent = (kioskRequests.get(key) || []).filter(value => at - value < 60000); if (recent.length >= 20) fail(429, 'Too many kiosk requests. Ask reception for assistance.'); recent.push(at); kioskRequests.set(key, recent);
-      const created=createQueueTicket(await body(req),null,'kiosk');void processQueueNotifications();return json(res, 201, created);
+      const input=await body(req);
+      const created=createQueueTicket(input,null,'kiosk');void processQueueNotifications();return json(res, 201, created);
     }
     if (route === '/api/public/queue/tickets' && req.method === 'POST') {
       const key = req.socket.remoteAddress || 'local', at = Date.now(), recent = (remoteQueueRequests.get(key) || []).filter(value => at - value < 60000); if (recent.length >= 10) fail(429, 'Too many remote queue requests. Try again shortly.'); recent.push(at); remoteQueueRequests.set(key, recent);
@@ -260,6 +271,11 @@ const server = http.createServer(async (req, res) => {
     const { user } = session;
     req.authorizedSession = session;
     if (write && req.headers['x-csrf-token'] !== session.csrf) fail(403, 'Invalid session token. Refresh and try again.');
+    const configuration = settings();
+    if (/^\/api\/queue(?:\/|$)/.test(route) && !configuration.queueEnabled) fail(403, 'The queue module is disabled.');
+    if (/^\/api\/appointments(?:\/|$)/.test(route) && !configuration.appointmentsEnabled) fail(403, 'The appointments module is disabled.');
+    const checkout = /^\/api\/visitors\/[a-f0-9-]+\/checkout$/.test(route);
+    if (!configuration.visitorsEnabled && !checkout && /^\/api\/(visitors|stats|visitor-filters|visitor-profiles)(?:\/|$)/.test(route)) fail(403, 'The visitor module is disabled.');
     if (route === '/api/auth/logout' && req.method === 'POST') { run('DELETE FROM sessions WHERE tokenHash=?', session.tokenHash); audit(user, 'auth.logout', user.id); res.setHeader('Set-Cookie', auth.cookie('', true)); return json(res, 200, { ok: true }); }
     if (route === '/api/auth/password' && req.method === 'POST') {
       const input = await body(req), current = get('SELECT * FROM users WHERE id=?', user.id);
@@ -281,7 +297,7 @@ const server = http.createServer(async (req, res) => {
       const queueRetentionDays=input.queueRetentionDays===undefined?current.queueRetentionDays:input.queueRetentionDays;if (!Number.isInteger(queueRetentionDays) || queueRetentionDays < 1 || queueRetentionDays > 3650) fail(400, 'Queue retention must be between 1 and 3650 days.');
       const kioskTimeoutSeconds=input.kioskTimeoutSeconds===undefined?current.kioskTimeoutSeconds:input.kioskTimeoutSeconds;if(!Number.isInteger(kioskTimeoutSeconds)||kioskTimeoutSeconds<30||kioskTimeoutSeconds>1800)fail(400,'Kiosk timeout must be between 30 and 1,800 seconds.');
       if (!Number.isInteger(input.capacityLimit) || input.capacityLimit < 1 || input.capacityLimit > 100000) fail(400, 'Capacity must be between 1 and 100,000.');
-      const next = { organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
+      const next = { ...workspaceInput(input, current, text, fail), organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
       return json(res, 200, next);
@@ -406,6 +422,7 @@ const server = http.createServer(async (req, res) => {
           const key = text(input, 'requestKey', true); if (!/^[a-f0-9-]{36}$/.test(key)) fail(400, 'Invalid arrival request key.');
           const visitorId = randomUUID(), arrivedAt = now();
           const serviceId = text(input, 'queueServiceId');
+          if (serviceId && !settings().queueEnabled) fail(403, 'The queue module is disabled.');
           let queueTicketNumber;
           transaction(() => {
             const current = get('SELECT * FROM appointments WHERE id=?', previous.id);
