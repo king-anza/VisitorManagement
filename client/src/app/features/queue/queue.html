@@ -31,7 +31,7 @@
           <select aria-label="Transfer queue" (change)="transfer(ticket,$event)"><option value="">Transfer…</option>@for(target of services();track target.id){@if(target.active&&target.id!==ticket.serviceId){<option [value]="target.id">{{target.name}}</option>}}</select>
         </div></div>
       }
-      <div class="waiting-list">@for(ticket of waiting(service.id);track ticket.id){<div [class.sla-breach]="ticket.slaBreached"><b>{{ticket.ticketNumber}}</b><span>{{ticket.name}} <em class="source-badge">{{ticket.source==='remote'?'remote':'kiosk'}}</em></span><small>Waiting since {{ticket.checkedInAt|date:'shortTime'}} · estimate {{ticket.estimatedWaitMinutes}} min{{ticket.slaBreached?' · SLA exceeded':''}}{{ticket.priority?' · priority':''}}{{ticket.identificationLast4?' · ID ••••'+ticket.identificationLast4:''}}</small><button class="text-button" (click)="action(ticket,'cancel')">Cancel</button></div>}</div>
+      <div class="waiting-list">@for(ticket of waiting(service.id);track ticket.id){<div [class.sla-breach]="ticket.slaBreached"><b>{{ticket.ticketNumber}}</b><span>{{ticket.name}} <em class="source-badge">{{ticket.source}}</em></span><small>Waiting since {{ticket.checkedInAt|date:'shortTime'}} · estimate {{ticket.estimatedWaitMinutes}} min{{ticket.slaBreached?' · SLA exceeded':''}}{{ticket.priority?' · priority':''}}{{ticket.identificationLast4?' · ID ••••'+ticket.identificationLast4:''}}</small><button class="text-button" (click)="action(ticket,'cancel')">Cancel</button></div>}</div>
     </article>
   }
 </section>

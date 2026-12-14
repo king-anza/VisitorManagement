@@ -33,8 +33,8 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M03.7 Show booking confirmation, arrival instructions and change/cancellation process.
 
 #### M04 — Appointment arrival and queue integration
-- [ ] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused. **IMPLEMENTED — TEST PENDING** (commit c578fb0a24f3efbe7de5a0c1a94f7afaed4301a4; regression test added but not executed).
-- [ ] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow.
+- [x] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused.
+- [x] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow. Verified on disposable SQLite with fictional records; browser smoke checks that the waiting ticket is labelled staff, not kiosk.
 - [ ] M04.3 Secure reference/QR check-in for existing appointments on kiosk and reception; protect identity and validate arrival window.
 - [ ] M04.4 Support walk-ins via staff or self-service kiosk; no compulsory ID scan/biometrics for the healthcare POC.
 - [ ] M04.5 Configure reception, nurse assessment and consultation queues, desk/room destinations, intake capacity and hours.
@@ -88,7 +88,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 - This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
 - `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
-- **Next batch:** M04.2 (verify the initial integration), M01.1–M01.4 (configuration), then M02 (availability/slot protection). If the test runner is unavailable, record the blocker and keep the checkbox open.
+- **Next batch:** M01.1–M01.4 (configuration), then M02 (availability/slot protection). Use disposable data and leave any unverified item open.
 - Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
 - Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 
