@@ -16,6 +16,7 @@ export type VisitorStatus = 'all'|'inside'|'out';
 export type VisitorSort = 'newest'|'oldest'|'name'|'host'|'checkout'|'duration';
 export interface VisitorQuery { view:'dashboard'|'history'; status:VisitorStatus; page:number; sort:VisitorSort; q?:string; from?:string; to?:string; hostId?:string; company?:string; department?:string; purpose?:string; }
 export interface VisitorProfile { id:string; name:string; company:string; email:string; phone:string; visitCount:number; lastVisitAt:string; version:number; }
+export interface PatientJourney {id:string;appointmentId:string|null;name:string;host:string;checkedIn:string;checkedOut:string|null;version:number;ticketId:string|null;ticketNumber:string|null;queueStatus:string|null;queueService:string|null;}
 export interface AppointmentSlot {hostId:string;practitioner:string;room:string;scheduledFor:string;expectedEnd:string;remaining:number;}
 export interface BookingConfig {organisationName:string;siteName:string;privacyNotice:string;practitioners:{id:string;name:string;room:string;services:string[]}[];today:string;lastDate:string;timezone:string;}
 export interface BookingConfirmation {reference:string;practitioner:string;service:string;scheduledFor:string;expectedEnd:string;room:string;status:string;}
@@ -32,5 +33,5 @@ export interface QueueTracking { id:string; ticketNumber:string; service:string;
 export interface QueueStat { id:string; name:string; waiting:number; serving:number; breached:number; completed:number; noShow:number; averageWaitMinutes:number|null; averageServiceMinutes:number|null; }
 export interface QueueOutcomeSummary { total:number; kiosk:number; remote:number; completed:number; cancelled:number; noShow:number; abandoned:number; terminal:number; abandonmentRate:number|null; }
 export interface QueueReport { from:string; to:string; summary:QueueOutcomeSummary; services:Array<QueueStat&QueueOutcomeSummary>; daily:Array<{day:string}&QueueOutcomeSummary>; }
-export interface KioskConfig { brandMark?:string; welcomeText?:string; publicTheme?:PublicTheme; organisationName:string; siteName:string; privacyNotice:string; biometricNotice:string; biometricAvailable:boolean; notificationAvailable:boolean; kioskTimeoutSeconds:number; services:Array<Pick<QueueService,'id'|'name'|'description'|'estimatedMinutes'|'priorityEnabled'|'acceptingTickets'|'pausedReason'|'maxWaiting'>&{waiting:number}>; }
+export interface KioskConfig { institutionType?:InstitutionType; brandMark?:string; welcomeText?:string; publicTheme?:PublicTheme; organisationName:string; siteName:string; privacyNotice:string; biometricNotice:string; biometricAvailable:boolean; notificationAvailable:boolean; kioskTimeoutSeconds:number; services:Array<Pick<QueueService,'id'|'name'|'description'|'estimatedMinutes'|'priorityEnabled'|'acceptingTickets'|'pausedReason'|'maxWaiting'>&{waiting:number}>; }
 export interface QueueNotificationStatus { configured:boolean; pending:number; sent:number; failed:number; }

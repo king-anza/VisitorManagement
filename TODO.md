@@ -27,20 +27,20 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M03.1 Build mobile-first public booking page: service, practitioner (or any available), date and time. **IMPLEMENTED — TEST PENDING**: Mobile public page /book, service/provider/date/time.
 - [ ] M03.2 Collect minimum necessary patient contact details and privacy acknowledgement; provide a staff-assisted alternative. **IMPLEMENTED — TEST PENDING**: Contact details and privacy acknowledgement; fictional-data demo and reception alternative.
 - [ ] M03.3 Generate opaque booking reference and secure confirmation; never expose other bookings or patient identity in availability results. **IMPLEMENTED — TEST PENDING**: Opaque reference and confirmation, limited public response.
-- [ ] M03.4 Support receptionist-created bookings, daily calendar/list, search and filters by practitioner/service/status. **PARTIAL — TEST PENDING**: Existing staff list/search, slot selector; dedicated date/service/status filters outstanding.
-- [ ] M03.5 Support authorised cancellation and rescheduling, no-show and late-arrival handling, with audit history. **PARTIAL — TEST PENDING**: Existing staff actions plus managed-slot rescheduling protection; late-arrival handling outstanding.
+- [ ] M03.4 Support receptionist-created bookings, daily calendar/list, search and filters by practitioner/service/status. **PARTIAL — TEST PENDING**: Staff date/status/provider/service filters and reference search; calendar grid outstanding.
+- [ ] M03.5 Support authorised cancellation and rescheduling, no-show and late-arrival handling, with audit history. **PARTIAL — TEST PENDING**: Staff cancellation/rescheduling and reasoned arrival-window override; retest pending.
 - [ ] M03.6 Protect public booking and lookup with validation, rate limiting, idempotency, expiry and abuse controls. **PARTIAL — TEST PENDING**: Public opt-in, validation, rate limiting and idempotency; secure lookup/expiry and production abuse controls outstanding.
 - [ ] M03.7 Show booking confirmation, arrival instructions and change/cancellation process. **IMPLEMENTED — TEST PENDING**: On-screen confirmation and arrival/cancellation instructions.
 
 #### M04 — Appointment arrival and queue integration
 - [x] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused. Verified by CI 49309915782 (commit c533c3f76315d922738763232e312c4ee63d97db).
 - [x] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow. All CI steps passed in 49309915782 (commit c533c3f76315d922738763232e312c4ee63d97db).
-- [ ] M04.3 Secure reference/QR check-in for existing appointments on kiosk and reception; protect identity and validate arrival window.
-- [ ] M04.4 Support walk-ins via staff or self-service kiosk; no compulsory ID scan/biometrics for the healthcare POC.
-- [ ] M04.5 Configure reception, nurse assessment and consultation queues, desk/room destinations, intake capacity and hours.
-- [ ] M04.6 Link booked and walk-in patient journeys to existing queue lifecycle and transfers; avoid duplicate visits/tickets.
-- [ ] M04.7 Configure appointment versus walk-in routing, staff-authorised priority, documented emergency bypass and disable public priority selection for medical demo services.
-- [ ] M04.8 Support recall, no-show, cancel, transfer and completion; preserve service history and explicitly reconcile checkout/occupancy.
+- [ ] M04.3 Secure reference/QR check-in for existing appointments on kiosk and reception; protect identity and validate arrival window. **PARTIAL — TEST PENDING**: Authenticated reference lookup, in-person identity confirmation and arrival window; public kiosk QR remains outstanding.
+- [ ] M04.4 Support walk-ins via staff or self-service kiosk; no compulsory ID scan/biometrics for the healthcare POC. **PARTIAL — TEST PENDING**: Staff walk-in and linked visit/queue transaction, manual public queue; linked kiosk walk-in not yet enabled.
+- [ ] M04.5 Configure reception, nurse assessment and consultation queues, desk/room destinations, intake capacity and hours. **PARTIAL — TEST PENDING**: Existing configurable service stages with capacity and transfer checks; stage hours and explicit clinical roles outstanding.
+- [ ] M04.6 Link booked and walk-in patient journeys to existing queue lifecycle and transfers; avoid duplicate visits/tickets. **PARTIAL — TEST PENDING**: Linked booked/walk-in journeys, atomic staff check-in and queue issue, current state; detailed journey history outstanding.
+- [ ] M04.7 Configure appointment versus walk-in routing, staff-authorised priority, documented emergency bypass and disable public priority selection for medical demo services. **PARTIAL — TEST PENDING**: Staff-only priority reason, public priority and ID/biometrics blocked for healthcare, emergency reception instruction; configurable clinical routing outstanding.
+- [ ] M04.8 Support recall, no-show, cancel, transfer and completion; preserve service history and explicitly reconcile checkout/occupancy. **PARTIAL — TEST PENDING**: Existing lifecycle, full/paused destination guard and checkout block on active tickets; verify regression.
 - [ ] M04.9 Provide private ticket tracking and estimated wait; explain that estimates can change, especially for clinical priority.
 
 #### M05 — Interfaces and operational dashboards
@@ -88,7 +88,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 - This file is the single source of truth. Retain the original backlog below; overlapping existing features are reused, not rebuilt. M01–M09 identify the additional acceptance requirements for this product extension.
 - `[ ]` = outstanding; use **IMPLEMENTED — TEST PENDING** for code committed but not verified, or **BLOCKED** with the specific reason. `[x]` = implementation plus relevant tests verified; record test command/result or evidence and commit reference. Historical checked entries are retained as documented, not re-certified.
-- **Next batch:** verify combined M02.4–M03 workflow; complete staff filters, secure reference check-in and walk-in journey. If the test runner is unavailable, record the blocker and keep the checkbox open.
+- **Next batch:** verify combined booking + reception workflow; complete journey history, dashboards, notifications and demo readiness. If the test runner is unavailable, record the blocker and keep the checkbox open.
 - Work in small related batches. Read only this section, affected files and required tests; avoid repeating full repository scans, previous chat history and already documented requirements. Re-read the current version before modifying a file and use the current SHA. Update checkboxes and notes in the same batch as code/test changes. Keep responses to completed IDs, failed/pending tests, blockers, commit and next IDs.
 - Count POC items by unique M-identifiers separately from the original backlog; never represent implemented-but-untested items as verified or checklist completion as production readiness.
 
@@ -495,3 +495,5 @@ This file tracks every improvement proposed in the product review. A checked box
 - Biometric verification uses a disabled-by-default provider adapter. It contacts only the explicitly configured HTTPS endpoint; provider selection, credentials and production assessment remain deployment responsibilities.
 - Completed foundation items do not imply production certification or completion of unchecked follow-on work.
 - The original check-in/check-out, overview, text search, status filters and CSV export form the existing baseline.
+
+CI 49320187661: backend failure in synthetic v10 migration fixture (v13 columns remained after downgrade); fixture corrected in reception batch. New workflow verification pending.

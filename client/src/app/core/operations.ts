@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { Api } from './api';
-import { Appointment, AppointmentSlot, BookingConfig, BookingConfirmation, AuditEntry, Backup, Emergency, EmergencyVisitor, Employee, Page, PublicSettings, RetentionPreview, Visitor, VisitorProfile, WorkspaceUser } from './models';
+import { Appointment, AppointmentSlot, PatientJourney, BookingConfig, BookingConfirmation, AuditEntry, Backup, Emergency, EmergencyVisitor, Employee, Page, PublicSettings, RetentionPreview, Visitor, VisitorProfile, WorkspaceUser } from './models';
 
 type Payload = Record<string, unknown>;
 @Injectable({ providedIn: 'root' })
@@ -11,6 +11,10 @@ export class Operations {
   publicSlots(date:string,service:string,hostId:string):Promise<AppointmentSlot[]>{return this.api.get(`/api/public/booking/slots?${new URLSearchParams({date,service,hostId})}`);}
   bookPublic(value:Payload):Promise<BookingConfirmation>{return this.api.post('/api/public/booking/create',value);}
   appointmentSlots(date:string,hostId:string,excludeId=''):Promise<AppointmentSlot[]>{return this.api.get(`/api/appointments/slots?${new URLSearchParams({date,hostId,excludeId})}`);}
+  referenceBooking(reference:string):Promise<Appointment>{return this.api.post('/api/appointments/reference',{reference});}
+  walkIn(value:Payload):Promise<Visitor&{queueTicketNumber:string}>{return this.api.post('/api/appointments/walk-in',value);}
+  patientJourneys():Promise<PatientJourney[]>{return this.api.get('/api/appointments/journeys');}
+  checkoutJourney(item:PatientJourney):Promise<Visitor>{return this.api.post(`/api/visitors/${item.id}/checkout`,{version:item.version});}
   appointments(status='all'):Promise<Appointment[]>{return this.api.get(`/api/appointments?${new URLSearchParams({status})}`);}
   saveAppointment(value:Payload,id?:string):Promise<Appointment>{return id?this.api.put(`/api/appointments/${id}`,value):this.api.post('/api/appointments',value);}
   appointmentAction(item:Appointment,action:'arrive'|'cancel'|'no-show',extra:Payload={}):Promise<Appointment|(Visitor & {queueTicketNumber?:string})>{return this.api.post(`/api/appointments/${item.id}/${action}`,{version:item.version,...extra});}

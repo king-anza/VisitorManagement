@@ -9,7 +9,7 @@
       <label>{{t('fullName')}} *<input formControlName="name" autocomplete="name"></label>
       <label>{{t('mobile')}} *<input formControlName="phone" type="tel" autocomplete="tel"><small>{{t('remotePhoneHelp')}}</small></label>
       @if(config()?.notificationAvailable){<label class="check-label"><input formControlName="notificationConsent" type="checkbox"> {{t('mobileUpdates')}}<small>{{t('mobileHelp')}}</small></label>}
-      <label class="check-label"><input formControlName="priority" type="checkbox"> {{t('priority')}}</label>
+      @if(config()?.institutionType!=='healthcare'){<label class="check-label"><input formControlName="priority" type="checkbox"> {{t('priority')}}</label>}@else{<p>Priority and emergencies must be handled by reception staff. Fictional demo details only.</p>}
       <label class="check-label arrival"><input formControlName="arrivalConfirmed" type="checkbox"> {{t('arrivalConfirm')}} *</label>
       <p class="privacy-notice">{{config()?.privacyNotice}}</p>
       @if(form.touched&&form.invalid){<p class="form-error" role="alert">{{t('remoteValidation')}}</p>}

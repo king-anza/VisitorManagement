@@ -474,7 +474,7 @@ test('practitioner service assignments are validated and preserved across schema
  const admin=f.client();await admin.setup();const existing=await employee(admin,'Existing corporate employee');
  assert.equal(existing.bookable,0);assert.deepEqual(existing.appointmentServices,[]);
  await f.stop();const old=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
- try{old.exec('ALTER TABLE employees DROP COLUMN availability; ALTER TABLE employees DROP COLUMN bookable; ALTER TABLE employees DROP COLUMN consultationRoom; ALTER TABLE employees DROP COLUMN appointmentServices; PRAGMA user_version=10;');}finally{old.close();}
+ try{old.exec('DROP INDEX appointment_public_request; ALTER TABLE appointments DROP COLUMN bookingPayloadHash; ALTER TABLE appointments DROP COLUMN bookingRequestHash; ALTER TABLE appointments DROP COLUMN slotBuffer; ALTER TABLE appointments DROP COLUMN slotManaged; ALTER TABLE employees DROP COLUMN availability; ALTER TABLE employees DROP COLUMN bookable; ALTER TABLE employees DROP COLUMN consultationRoom; ALTER TABLE employees DROP COLUMN appointmentServices; PRAGMA user_version=10;');}finally{old.close();}
  await f.start();const operator=f.client();await operator.login('admin');
  const employees=await operator.send('/api/employees');assert.equal(employees.status,200);const migrated=employees.data.find(x=>x.id===existing.id);assert.equal(migrated.name,existing.name);assert.equal(migrated.bookable,0);assert.deepEqual(migrated.appointmentServices,[]);
  const invalid=await operator.send('/api/employees','POST',{name:'Demo Practitioner',bookable:true});assert.equal(invalid.status,400);
@@ -536,5 +536,31 @@ test('public and staff appointments share slot protection, closure rules and saf
  const cancelled=await admin.send('/api/appointments/'+created.id+'/cancel','POST',{version:created.version,reason:'Demo cancellation'});assert.equal(cancelled.status,200);
  assert.equal((await anonymous.send('/api/public/booking/slots?'+query)).data.length,5);
  const settings=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...settings,closureDates:[date]})).status,200);assert.deepEqual((await anonymous.send('/api/public/booking/slots?'+query)).data,[]);
+ }finally{await f.close();}
+});
+
+
+test('medical reception reference and walk-in journeys enforce privacy, queue capacity and checkout',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const config=(await admin.send('/api/settings')).data;
+ assert.equal((await admin.send('/api/settings','PUT',{...config,institutionType:'healthcare'})).status,200);
+ const host=await employee(admin,'Reception Host');
+ const service=await admin.send('/api/queue/services','POST',{name:'Reception',prefix:'RX',estimatedMinutes:10,maxWaiting:1,priorityEnabled:true});assert.equal(service.status,201,JSON.stringify(service.data));
+ const input={name:'Demo Walk In',hostId:host.id,queueServiceId:service.data.id,requestKey:randomUUID(),priority:true,priorityReason:'Staff assistance'};
+ const created=await admin.send('/api/appointments/walk-in','POST',input);assert.equal(created.status,201,JSON.stringify(created.data));assert.ok(created.data.queueTicketNumber);
+ const repeated=await admin.send('/api/appointments/walk-in','POST',input);assert.equal(repeated.status,200);assert.equal(repeated.data.id,created.data.id);
+ const rejected=await admin.send('/api/appointments/walk-in','POST',{...input,name:'Full Queue',requestKey:randomUUID()});assert.equal(rejected.status,409);
+ const journeys=await admin.send('/api/appointments/journeys');assert.equal(journeys.status,200);assert.equal(journeys.data.length,1);assert.equal(journeys.data[0].id,created.data.id);
+ assert.equal((await admin.send('/api/visitors/'+created.data.id+'/checkout','POST',{version:created.data.version})).status,409);
+ const ticket=(await admin.send('/api/queue/tickets')).data.find(x=>x.ticketNumber===created.data.queueTicketNumber);assert.equal(ticket.priority,10);
+ assert.equal((await admin.send('/api/queue/tickets/'+ticket.id+'/cancel','POST',{version:ticket.version})).status,200);
+ assert.equal((await admin.send('/api/visitors/'+created.data.id+'/checkout','POST',{version:created.data.version})).status,200);
+ const anon=f.client(),queue={serviceId:service.data.id,name:'Public Demo',requestKey:randomUUID(),verificationMethod:'manual'};
+ assert.equal((await anon.send('/api/kiosk/tickets','POST',{...queue,priority:true})).status,403);
+ assert.equal((await anon.send('/api/kiosk/tickets','POST',{...queue,identification:'demo-id'})).status,400);
+ assert.equal((await anon.send('/api/kiosk/biometric/verify','POST',{})).status,403);
+ const booking=await admin.send('/api/appointments','POST',{name:'Reference Demo',hostId:host.id,purpose:'Consultation',category:'Patient',scheduledFor:new Date(Date.now()+3600000).toISOString()});assert.equal(booking.status,201);
+ assert.equal((await anon.send('/api/appointments/reference','POST',{reference:booking.data.id})).status,401);
+ assert.equal((await admin.send('/api/appointments/reference','POST',{reference:booking.data.id})).data.id,booking.data.id);
  }finally{await f.close();}
 });
