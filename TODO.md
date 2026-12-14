@@ -11,10 +11,10 @@ This file tracks every improvement proposed in the product review. A checked box
 ### P0 — Working medical centre demonstration
 
 #### M01 — Configuration and shared architecture
-- [ ] M01.1 Configure institution type and independent visitor, appointment and queue module switches; preserve existing corporate defaults. **PARTIAL — TEST PENDING**: institution classification persisted and editable by administrators, defaults to corporate; module switches and server enforcement remain outstanding.
+- [ ] M01.1 Configure institution type and independent visitor, appointment and queue module switches; preserve existing corporate defaults. **IMPLEMENTED — TEST PENDING**: classification and independent module switches persisted; disabled APIs and staff routes guarded, existing corporate defaults retained. Safety/checkout stay available; active queue/expected appointments must be resolved before disabling.
 - [ ] M01.2 Configure institution name, logo, welcome text, neutral terminology, branding and kiosk/display theme.
-- [ ] M01.3 Add healthcare navigation, patient category and role-aware module visibility with server-side enforcement.
-- [ ] M01.4 Document and test migration/defaults for existing databases and institution settings. **PARTIAL — TEST PENDING**: metadata default and backward-compatible updates tested in new regression; no schema migration required for institution classification.
+- [ ] M01.3 Add healthcare navigation, patient category and role-aware module visibility with server-side enforcement. **PARTIAL — TEST PENDING**: patient category/default and appointment labels, role/module-aware staff navigation, API module gates; broader healthcare wording and practitioner roles remain.
+- [ ] M01.4 Document and test migration/defaults for existing databases and institution settings. **PARTIAL — TEST PENDING**: institution defaults and persistence verified in CI 49309915782; module defaults and disabled endpoint tests added, documentation and legacy module persistence verification outstanding.
 
 #### M02 — Practitioners and availability
 - [ ] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room.
@@ -33,8 +33,8 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M03.7 Show booking confirmation, arrival instructions and change/cancellation process.
 
 #### M04 — Appointment arrival and queue integration
-- [ ] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused. **IMPLEMENTED — TEST PENDING** (commit c578fb0a24f3efbe7de5a0c1a94f7afaed4301a4; regression test added but not executed).
-- [ ] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow. **BACKEND PASSED — BROWSER RETEST PENDING** (CI 49309498093 passed expanded backend tests, Angular unit tests and production build; browser reached successful arrival but used incorrect waiting-list selector. Fixed selector and staff-source label; rerun pending).
+- [x] M04.1 Staff appointment arrival plus queue issuance in one transaction, linked visit and ticket number, duplicate prevention and rollback if queue full or paused. Verified by CI 49309915782 (commit c533c3f76315d922738763232e312c4ee63d97db).
+- [x] M04.2 Verify M04.1 backend regression, paused/full service rollback, permissions, repeat submission, stale/concurrent arrival and Angular browser workflow. All CI steps passed in 49309915782 (commit c533c3f76315d922738763232e312c4ee63d97db).
 - [ ] M04.3 Secure reference/QR check-in for existing appointments on kiosk and reception; protect identity and validate arrival window.
 - [ ] M04.4 Support walk-ins via staff or self-service kiosk; no compulsory ID scan/biometrics for the healthcare POC.
 - [ ] M04.5 Configure reception, nurse assessment and consultation queues, desk/room destinations, intake capacity and hours.
@@ -63,7 +63,7 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M07.2 Prepare demo walkthrough: online booking → reception/kiosk arrival → ticket → nurse/doctor transfer → consultation completion.
 - [ ] M07.3 Test concurrent bookings, rescheduling, cancellations, late arrivals, walk-ins, queue full/paused, duplicate check-in, transfers and notification failures.
 - [ ] M07.4 Test permissions, public privacy, kiosk inactivity reset, mobile accessibility and original corporate visitor/queue regressions.
-- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (initial run 49309235886: backend passed; npm ci failed because platform-specific optional packages are missing from the lockfile. CI temporarily uses npm install; regenerate a clean cross-platform lockfile and restore npm ci. Run 49309498093 passed dependency installation, backend, Angular unit tests and production build; browser selector corrected, rerun pending).
+- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (initial run 49309235886: backend passed; npm ci failed because platform-specific optional packages are missing from the lockfile. CI temporarily uses npm install; regenerate a clean cross-platform lockfile and restore npm ci. Run 49309915782 passed all steps including browser smoke; new module batch verification pending).
 - [ ] M07.6 Deploy isolated fictional-data demo over HTTPS; configure persistent storage, protected staff access, backups and health checks.
 - [ ] M07.7 Prepare reception/practitioner quick-start guide and POC feedback checklist; confirm workflow with the medical centre before real use.
 

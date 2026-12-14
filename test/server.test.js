@@ -434,3 +434,22 @@ test('institution classification defaults, validation, authorisation and persist
     assert.equal((await restarted.send('/api/settings')).data.institutionType,'healthcare');
   } finally {await f.close();}
 });
+
+
+test('workspace modules are independently configurable and disabled endpoints are denied', async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const host=await employee(admin);const initial=(await admin.send('/api/settings')).data;
+ assert.deepEqual([initial.visitorsEnabled,initial.appointmentsEnabled,initial.queueEnabled],[true,true,true]);
+ assert.equal((await admin.send('/api/settings','PUT',{...initial,queueEnabled:'false'})).status,400);
+ const saved=await admin.send('/api/settings','PUT',{...initial,visitorsEnabled:false,queueEnabled:false,institutionType:'healthcare'});assert.equal(saved.status,200);assert.ok(saved.data.categories.includes('Patient'));
+ assert.equal((await admin.send('/api/visitors')).status,403);assert.equal((await admin.send('/api/visitors','POST',{})).status,403);assert.equal((await admin.send('/api/visitors/export')).status,403);assert.equal((await admin.send('/api/stats')).status,403);
+ assert.equal((await admin.send('/api/queue/services')).status,403);assert.equal((await f.client().send('/api/kiosk/config')).status,403);assert.equal((await f.client().send('/api/public/queue/tickets','POST',{})).status,403);
+ const booking=await admin.send('/api/appointments','POST',{name:'Module Demo',hostId:host.id,purpose:'Appointment',category:'Patient',scheduledFor:new Date(Date.now()+3600000).toISOString()});assert.equal(booking.status,201,JSON.stringify(booking.data));
+ assert.equal((await admin.send('/api/settings','PUT',{...saved.data,appointmentsEnabled:false})).status,409);
+ const arrive=await admin.send('/api/appointments/'+booking.data.id+'/arrive','POST',{version:booking.data.version,requestKey:randomUUID()});assert.equal(arrive.status,201,JSON.stringify(arrive.data));
+ const roster=await admin.send('/api/safety/onsite');assert.equal(roster.status,200);assert.ok(roster.data.some(x=>x.id===arrive.data.id));
+ assert.equal((await admin.send('/api/visitors/'+arrive.data.id+'/checkout','POST',{version:arrive.data.version})).status,200);
+ const disabled=await admin.send('/api/settings','PUT',{...saved.data,appointmentsEnabled:false});assert.equal(disabled.status,200);assert.equal((await admin.send('/api/appointments')).status,403);assert.equal((await admin.send('/api/visitor-profiles')).status,403);
+ const restored=await admin.send('/api/settings','PUT',{...disabled.data,queueEnabled:true,visitorsEnabled:true,appointmentsEnabled:true});assert.equal(restored.status,200);assert.equal((await admin.send('/api/appointments')).status,200);
+ }finally{await f.close();}
+});

@@ -16,11 +16,12 @@ const biometricProvider=createBiometricProvider();
 const notificationProvider=createQueueNotificationProvider();
 const biometricVerifications=new Map();
 const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
-const defaultSettings = { institutionType: 'corporate', organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
+const defaultSettings = { institutionType: 'corporate', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
-const publicSettings = value => ({ institutionType: value.institutionType, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
+const publicSettings = value => ({ institutionType: value.institutionType, visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
+function requireModule(key) { if(settings()[key]===false) fail(403,'This module is disabled in workspace settings.'); }
 const allow = (user, permitted) => { if (!permitted.includes(user.role)) fail(403, 'Your role does not permit this action.'); };
 const operators = ['admin', 'receptionist'];
 const queueOperators = ['admin', 'receptionist', 'security'];
@@ -137,6 +138,7 @@ let notificationProcessing=false;
 async function processQueueNotifications(){if(notificationProcessing||!notificationProvider.configured)return;notificationProcessing=true;try{for(const item of all("SELECT * FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? ORDER BY createdAt LIMIT 10",now())){try{const result=await notificationProvider.send({channel:'sms',destination:item.destination,message:item.message,event:item.event,reference:item.ticketId});run("UPDATE queue_notifications SET status='sent',attempts=attempts+1,providerReference=?,lastError='',sentAt=? WHERE id=?",result.reference,now(),item.id);}catch(error){const attempts=item.attempts+1,failed=error?.permanent||attempts>=5,next=new Date(Date.now()+Math.min(60,2**attempts)*60000).toISOString();run('UPDATE queue_notifications SET status=?,attempts=?,nextAttemptAt=?,lastError=? WHERE id=?',failed?'failed':'pending',attempts,next,String(error?.message||'Delivery failed').slice(0,300),item.id);}}}finally{notificationProcessing=false;if(notificationProvider.configured&&get("SELECT id FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? LIMIT 1",now()))setTimeout(()=>void processQueueNotifications(),0);}}
 function trackingStatus(ticket){const service=get('SELECT name,estimatedMinutes FROM queue_services WHERE id=?',ticket.serviceId);let position=0;if(ticket.status==='waiting')position=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting' AND (priority>? OR (priority=? AND checkedInAt<?))",ticket.serviceId,ticket.priority,ticket.priority,ticket.checkedInAt).count+1;const activeAhead=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status IN ('called','serving')",ticket.serviceId).count;return {id:ticket.id,ticketNumber:ticket.ticketNumber,service:service.name,status:ticket.status,desk:ticket.desk,position,estimatedWaitMinutes:ticket.status==='waiting'?Math.max(0,(position-1+activeAhead)*service.estimatedMinutes):0,checkedInAt:ticket.checkedInAt,calledAt:ticket.calledAt,completedAt:ticket.completedAt};}
 function createQueueTicket(input, actor = null, source = 'kiosk', linkedVisitId = null) {
+  requireModule('queueEnabled');
   if(!['kiosk','remote','staff'].includes(source))fail(400,'Invalid queue source.');
   const service = get('SELECT * FROM queue_services WHERE id=? AND active=1 AND acceptingTickets=1', text(input, 'serviceId', true)); if (!service) fail(409, 'That service is not currently accepting tickets.');
   const name = text(input, 'name', true), phone = text(input, 'phone'), method = text(input, 'verificationMethod') || 'manual';
@@ -207,6 +209,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === '/api/health' && req.method === 'GET') { get('SELECT 1'); return json(res, 200, { status: 'ok' }); }
     if (route === '/api/auth/session' && req.method === 'GET') { const session = auth.session(req); return json(res, 200, { setupRequired: !get('SELECT id FROM users LIMIT 1'), user: session?.user || null, csrf: session?.csrf || null, settings: publicSettings(settings()) }); }
+    if (route.startsWith('/api/kiosk/') || route.startsWith('/api/public/queue/')) requireModule('queueEnabled');
     if (route === '/api/kiosk/config' && req.method === 'GET') {
       const configuration = settings(); return json(res, 200, { organisationName: configuration.organisationName, siteName: configuration.siteName, privacyNotice: configuration.privacyNotice, biometricNotice: configuration.biometricNotice, biometricAvailable:biometricProvider.configured, notificationAvailable:notificationProvider.configured, kioskTimeoutSeconds:configuration.kioskTimeoutSeconds, services: all("SELECT s.id,s.name,s.description,s.estimatedMinutes,s.priorityEnabled,s.acceptingTickets,s.pausedReason,s.maxWaiting,(SELECT COUNT(*) FROM queue_tickets q WHERE q.serviceId=s.id AND q.status='waiting') waiting FROM queue_services s WHERE s.active=1 ORDER BY s.name COLLATE NOCASE") });
     }
@@ -261,6 +264,10 @@ const server = http.createServer(async (req, res) => {
     const { user } = session;
     req.authorizedSession = session;
     if (write && req.headers['x-csrf-token'] !== session.csrf) fail(403, 'Invalid session token. Refresh and try again.');
+    if (route.startsWith('/api/queue/')) requireModule('queueEnabled');
+    if (route==='/api/appointments'||route.startsWith('/api/appointments/')) requireModule('appointmentsEnabled');
+    if (route==='/api/stats'||route==='/api/visitor-filters'||route==='/api/visitors'||(route.startsWith('/api/visitors/')&&!/^\/api\/visitors\/[a-f0-9-]+\/checkout$/.test(route))) requireModule('visitorsEnabled');
+    if (route==='/api/visitor-profiles' && !settings().appointmentsEnabled) requireModule('visitorsEnabled');
     if (route === '/api/auth/logout' && req.method === 'POST') { run('DELETE FROM sessions WHERE tokenHash=?', session.tokenHash); audit(user, 'auth.logout', user.id); res.setHeader('Set-Cookie', auth.cookie('', true)); return json(res, 200, { ok: true }); }
     if (route === '/api/auth/password' && req.method === 'POST') {
       const input = await body(req), current = get('SELECT * FROM users WHERE id=?', user.id);
@@ -284,7 +291,15 @@ const server = http.createServer(async (req, res) => {
       if (!Number.isInteger(input.capacityLimit) || input.capacityLimit < 1 || input.capacityLimit > 100000) fail(400, 'Capacity must be between 1 and 100,000.');
       const institutionType = input.institutionType === undefined ? current.institutionType : input.institutionType;
       if (!institutionTypes.includes(institutionType)) fail(400, 'Invalid institution type.');
-      const next = { institutionType, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
+      const modules = {};
+      for (const key of ['visitorsEnabled','appointmentsEnabled','queueEnabled']) {
+        modules[key]=input[key]===undefined?current[key]:input[key];
+        if(typeof modules[key]!=='boolean')fail(400,'Invalid module setting.');
+      }
+      if (!modules.queueEnabled && get("SELECT id FROM queue_tickets WHERE status IN ('waiting','called','serving') LIMIT 1")) fail(409,'Complete or cancel active tickets before disabling queues.');
+      if (!modules.appointmentsEnabled && get("SELECT id FROM appointments WHERE status='expected' LIMIT 1")) fail(409,'Resolve expected appointments before disabling appointments.');
+      if(institutionType==='healthcare'&&!categories.includes('Patient')){if(categories.length>=20)fail(400,'Reserve a category for Patient.');categories.push('Patient');}
+      const next = { institutionType, ...modules, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
       return json(res, 200, next);
@@ -408,7 +423,9 @@ const server = http.createServer(async (req, res) => {
         if (appointmentMatch[3] === 'arrive') {
           const key = text(input, 'requestKey', true); if (!/^[a-f0-9-]{36}$/.test(key)) fail(400, 'Invalid arrival request key.');
           const visitorId = randomUUID(), arrivedAt = now();
+          requireModule('appointmentsEnabled');
           const serviceId = text(input, 'queueServiceId');
+          if(serviceId)requireModule('queueEnabled');
           let queueTicketNumber;
           transaction(() => {
             const current = get('SELECT * FROM appointments WHERE id=?', previous.id);
