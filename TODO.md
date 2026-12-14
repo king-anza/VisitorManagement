@@ -63,7 +63,7 @@ This file tracks every improvement proposed in the product review. A checked box
 - [ ] M07.2 Prepare demo walkthrough: online booking → reception/kiosk arrival → ticket → nurse/doctor transfer → consultation completion.
 - [ ] M07.3 Test concurrent bookings, rescheduling, cancellations, late arrivals, walk-ins, queue full/paused, duplicate check-in, transfers and notification failures.
 - [ ] M07.4 Test permissions, public privacy, kiosk inactivity reset, mobile accessibility and original corporate visitor/queue regressions.
-- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (verify.yml, commit 3b5dee40d7a019a07fe39b1def6c0ebbf261c2ab; Node 24, isolated tests, Angular build and Chrome smoke).
+- [ ] M07.5 Run and record Angular build/unit tests, backend integration tests and browser smoke tests; add CI/repeatable commands where needed. **CI CONFIGURED — RESULT PENDING** (initial run 49309235886: backend passed; npm ci failed because platform-specific optional packages are missing from the lockfile. CI temporarily uses npm install; regenerate a clean cross-platform lockfile and restore npm ci. Expanded test run pending).
 - [ ] M07.6 Deploy isolated fictional-data demo over HTTPS; configure persistent storage, protected staff access, backups and health checks.
 - [ ] M07.7 Prepare reception/practitioner quick-start guide and POC feedback checklist; confirm workflow with the medical centre before real use.
 

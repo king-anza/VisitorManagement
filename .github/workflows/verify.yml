@@ -27,8 +27,10 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - name: Backend integration tests
         run: node --test
+      # Existing Windows-generated lockfile lacks optional Linux packages.
+      # Restore npm ci once a clean cross-platform lockfile is committed.
       - name: Install Angular dependencies
-        run: npm ci --prefix client
+        run: npm install --prefix client --no-audit --no-fund
       - name: Angular unit tests
         run: npm --prefix client test -- --watch=false
       - name: Angular production build
