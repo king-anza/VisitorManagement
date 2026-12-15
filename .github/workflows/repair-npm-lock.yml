@@ -1,0 +1,87 @@
+name: Repair npm lockfile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - name: Repair lockfile without changing existing dependency versions
+        run: |
+          npm --version
+          npm --prefix client install --package-lock-only --include=optional --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const old = JSON.parse(execFileSync('git', ['show', 'HEAD:client/package-lock.json'], {encoding:'utf8'})).packages;
+          const current = JSON.parse(fs.readFileSync('client/package-lock.json','utf8')).packages;
+          for (const [key, value] of Object.entries(old)) {
+            if (value.version && current[key]?.version !== value.version) {
+              throw new Error('Unexpected dependency change: ' + key);
+            }
+          }
+          for (const [key, value] of Object.entries(current)) {
+            for (const [name, version] of Object.entries(value.optionalDependencies || {})) {
+              if (!/(linux-x64|win32-x64)/.test(name) || /musl/.test(name)) continue;
+              const candidate = current[key + '/node_modules/' + name] || current['node_modules/' + name];
+              if (candidate?.version !== version) throw new Error('Missing native package: ' + name + '@' + version);
+            }
+          }
+          const root = JSON.parse(fs.readFileSync('package.json','utf8'));
+          for (const name of Object.keys(root.scripts)) root.scripts[name] = root.scripts[name].replaceAll('npm.cmd','npm');
+          fs.writeFileSync('package.json',JSON.stringify(root,null,2)+'\n');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repaired-config
+          path: |
+            package.json
+            client/package-lock.json
+          if-no-files-found: error
+  validate:
+    needs: repair
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: repaired-config
+      - run: npm --prefix client ci --include=optional --no-audit --no-fund
+      - run: npm run build
+      - run: npm run test:angular
+      - run: npm test
+  commit:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: repaired-config
+      - run: |
+          git add package.json client/package-lock.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Repair npm lockfile and cross-platform build scripts"
+          git push origin HEAD:main
