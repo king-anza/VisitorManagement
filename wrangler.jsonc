@@ -1,0 +1,8 @@
+{
+  "name": "visitormanagement",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "./client/dist/client/browser",
+    "not_found_handling": "single-page-application"
+  }
+}
