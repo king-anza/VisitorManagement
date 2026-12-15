@@ -2,6 +2,9 @@ name: Repair npm lockfile
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/repair-npm-lock.yml']
 
 permissions:
   contents: read
@@ -18,7 +21,11 @@ jobs:
       - name: Repair lockfile without changing existing dependency versions
         run: |
           npm --version
-          npm --prefix client install --package-lock-only --include=optional --ignore-scripts --no-audit --no-fund
+          cp client/package-lock.json /tmp/original-package-lock.json
+          if ! npm --prefix client install --package-lock-only --include=optional --ignore-scripts --no-audit --no-fund; then
+            cp /tmp/original-package-lock.json client/package-lock.json
+            npm --prefix client install --include=optional --no-audit --no-fund
+          fi
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import { execFileSync } from 'node:child_process';
