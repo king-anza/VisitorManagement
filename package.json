@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm.cmd --prefix client run build",
-    "start": "npm.cmd run build && node server.js",
+    "build": "npm --prefix client run build",
+    "start": "npm run build && node server.js",
     "serve": "node server.js",
     "test": "node --test",
-    "test:angular": "npm.cmd --prefix client test -- --watch=false",
+    "test:angular": "npm --prefix client test -- --watch=false",
     "test:browser": "node scripts/browser-smoke.js",
     "demo:seed": "node scripts/seed-medical-demo.js",
     "demo:verify": "node scripts/seed-medical-demo.js --verify"
