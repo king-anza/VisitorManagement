@@ -29,10 +29,8 @@ jobs:
         run: node --test
       - name: Isolated healthcare demo journey
         run: npm run demo:verify
-      # Existing Windows-generated lockfile lacks optional Linux packages.
-      # Restore npm ci once a clean cross-platform lockfile is committed.
       - name: Install Angular dependencies
-        run: npm install --prefix client --no-audit --no-fund
+        run: npm ci --prefix client --no-audit --no-fund
       - name: Angular unit tests
         run: npm --prefix client test -- --watch=false
       - name: Angular production build

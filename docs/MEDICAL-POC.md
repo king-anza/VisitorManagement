@@ -5,7 +5,7 @@
 ## Setup
 Requires Node.js 24.13+. Install dependencies and build:
 ```sh
-npm install --prefix client
+npm ci --prefix client
 npm --prefix client run build
 ```
 Set two distinct strong passwords in the local shell as DEMO_ADMIN_PASSWORD and DEMO_HOST_PASSWORD (12 characters minimum). Run `npm run demo:seed`. The utility creates a fresh unique directory beneath data/medical-demo-runs, never modifies an existing database, and prints the directory and expected booking reference. Use your configured passwords for demo.admin and demo.practitioner. Do not commit passwords.
