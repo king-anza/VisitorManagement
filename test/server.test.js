@@ -565,6 +565,22 @@ test('medical reception reference and walk-in journeys enforce privacy, queue ca
  }finally{await f.close();}
 });
 
+test('healthcare kiosk securely checks an appointment into its queue',async()=>{
+ const f=await fixture();try{
+  const admin=f.client(),kiosk=f.client();await admin.setup();const host=await employee(admin);
+  const current=(await admin.send('/api/settings')).data;await admin.send('/api/settings','PUT',{...current,institutionType:'healthcare',categories:[...new Set([...current.categories,'Patient'])]});
+  const service=await admin.send('/api/queue/services','POST',{name:'Reception',description:'Arrivals',prefix:'RX',active:true,acceptingTickets:true,maxWaiting:5,slaMinutes:15,estimatedMinutes:5,priorityEnabled:false});
+  const booking=await admin.send('/api/appointments','POST',{name:'Private Kiosk Patient',phone:'0821234567',hostId:host.id,purpose:'Appointment',category:'Patient',scheduledFor:new Date(Date.now()+30*60000).toISOString()});
+  const payload={reference:booking.data.id,phoneLast4:'4567',queueServiceId:service.data.id,requestKey:randomUUID(),trackingToken:randomUUID()};
+  assert.equal((await kiosk.send('/api/kiosk/appointments/arrive','POST',{...payload,phoneLast4:'0000'})).status,404);
+  const arrived=await kiosk.send('/api/kiosk/appointments/arrive','POST',payload);assert.equal(arrived.status,201);assert.equal(arrived.data.ticketNumber,'RX-001');assert.equal(arrived.data.name,'Private Kiosk Patient');assert.ok(arrived.data.trackingToken);
+  const tracked=await kiosk.send(`/api/kiosk/tickets/${arrived.data.id}/status?token=${arrived.data.trackingToken}`);assert.equal(tracked.status,200);
+  assert.equal((await kiosk.send('/api/kiosk/appointments/arrive','POST',{...payload,requestKey:randomUUID(),trackingToken:randomUUID()})).status,409);
+  const stored=(await admin.send('/api/appointments?status=arrived')).data.find(item=>item.id===booking.data.id);assert.ok(stored.visitorId);
+  const events=(await admin.send('/api/audit')).data.items;assert.ok(events.some(event=>event.action==='appointment.kiosk_arrived'&&event.entityId===booking.data.id));
+ }finally{await f.close();}
+});
+
 
 test('medical dashboard scopes practitioners, preserves journey history and hides public service descriptions',async()=>{
  const f=await fixture();try{
