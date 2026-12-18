@@ -8,6 +8,11 @@ import { IdScanner } from '../../core/id-scanner';
 import { CameraBarcodeScanner } from '../../core/barcode-scanner';
 import { PublicI18n } from '../../core/public-i18n';
 
+export function bookingReferenceFromScan(value:string):string{
+  const match=value.trim().match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i);
+  return match?.[0].toLowerCase()||'';
+}
+
 @Component({selector:'app-kiosk',standalone:true,imports:[ReactiveFormsModule],templateUrl:'./kiosk.html',styleUrl:'./kiosk.css'})
 export class Kiosk implements OnInit,OnDestroy {
   private readonly api=inject(QueueApi);
@@ -29,6 +34,7 @@ export class Kiosk implements OnInit,OnDestroy {
   readonly busy=signal(false);
   readonly scannerReady=signal(false);
   readonly scannedFormat=signal('');
+  readonly scanTarget=signal<'identification'|'appointment'>('identification');
   readonly online=signal(navigator.onLine);
   readonly serverReachable=signal(true);
   readonly secondsRemaining=signal(120);
@@ -63,7 +69,7 @@ export class Kiosk implements OnInit,OnDestroy {
   async verifyBiometric():Promise<void>{this.activity();if(!this.photo()||!this.form.controls.biometricConsent.value)return;this.busy.set(true);this.error.set('');try{const result=await this.api.verifyBiometric(this.photo(),this.form.controls.identification.value,true);this.biometricToken.set(result.token);this.biometricVerified.set(true);}catch(e){this.fail(e);}finally{this.busy.set(false);}}
   scanned(event:KeyboardEvent):void{this.activity();if(event.key==='Enter'){event.preventDefault();const value=this.scanner.normalise(this.form.controls.identification.value);this.form.controls.identification.setValue(value);this.scannerReady.set(!!value);}}
   pasted(event:ClipboardEvent):void{this.activity();const value=this.scanner.fromPaste(event);if(value){event.preventDefault();this.form.controls.identification.setValue(value);this.scannerReady.set(true);}}
-  openCodeScanner():void{this.activity();this.scannedFormat.set('');this.scanDialog?.nativeElement.showModal();queueMicrotask(()=>{if(this.scanVideo)void this.barcode.start(this.scanVideo.nativeElement,(value,format)=>{const normalized=this.scanner.normalise(value);this.form.controls.identification.setValue(normalized);this.scannerReady.set(!!normalized);this.scannedFormat.set(format);this.scanDialog?.nativeElement.close();this.activity();});});}
+  openCodeScanner(target:'identification'|'appointment'='identification'):void{this.activity();this.scanTarget.set(target);this.scannedFormat.set('');this.error.set('');this.scanDialog?.nativeElement.showModal();queueMicrotask(()=>{if(this.scanVideo)void this.barcode.start(this.scanVideo.nativeElement,(value,format)=>{if(target==='appointment'){const reference=bookingReferenceFromScan(value);if(!reference){this.error.set('That QR code does not contain a valid booking reference. Enter the reference or ask reception for assistance.');return;}this.appointmentForm.controls.reference.setValue(reference);this.appointmentForm.controls.reference.markAsTouched();}else{const normalized=this.scanner.normalise(value);this.form.controls.identification.setValue(normalized);this.scannerReady.set(!!normalized);}this.scannedFormat.set(format);this.scanDialog?.nativeElement.close();this.activity();});});}
   closeCodeScanner():void{this.barcode.stop();this.scanDialog?.nativeElement.close();this.activity();}
   async submit():Promise<void>{
     this.activity();if(this.form.invalid){this.form.markAllAsTouched();return;}if(!this.online()||!this.serverReachable()){this.error.set(this.t('offlineSubmit'));return;}
