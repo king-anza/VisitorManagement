@@ -373,6 +373,21 @@ test('opt-in queue messages use the durable notification outbox', async () => {
   } finally {await f.close();await new Promise(resolve=>provider.close(resolve));}
 });
 
+test('opt-in appointment messages use a durable privacy-limited outbox',async()=>{
+ const received=[];const provider=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({reference:`appointment-${received.length}`}));});
+ await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));const port=provider.address().port,f=await fixture(undefined,{QUEUE_NOTIFICATION_PROVIDER_URL:`http://127.0.0.1:${port}/messages`});
+ try{
+  const admin=f.client(),anonymous=f.client();await admin.setup();const configuration=(await admin.send('/api/settings')).data;await admin.send('/api/settings','PUT',{...configuration,institutionType:'healthcare',publicBookingEnabled:true,categories:[...new Set([...configuration.categories,'Patient'])]});
+  const future=new Date(Date.now()+7*86400000),date=future.toISOString().slice(0,10),weekday=new Date(date+'T00:00:00Z').getUTCDay(),providerRecord=await admin.send('/api/employees','POST',{name:'Notification Provider',bookable:true,consultationRoom:'Room N',appointmentServices:['Consultation'],availability:{days:[{weekday,start:'08:00',end:'12:00',breakStart:'',breakEnd:''}],durationMinutes:30,bufferMinutes:0,capacity:1}});
+  const slots=await anonymous.send('/api/public/booking/slots?'+new URLSearchParams({date,service:'Consultation',hostId:providerRecord.data.id})),requestKey=randomUUID(),payload={name:'Notification Patient',phone:'+27820000000',email:'demo@example.test',privacyAccepted:true,notificationConsent:true,hostId:providerRecord.data.id,service:'Consultation',scheduledFor:slots.data[0].scheduledFor,requestKey};
+  const booked=await anonymous.send('/api/public/booking/create','POST',payload);assert.equal(booked.status,201,JSON.stringify(booked.data));
+  let deadline=Date.now()+3000;while(received.length<1&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));assert.equal(received[0].event,'appointment.confirmed');assert.equal(received[0].destination,'+27820000000');assert.ok(!JSON.stringify(received[0]).includes('Notification Patient'));assert.ok(!JSON.stringify(received[0]).includes('Consultation'));
+  const appointment=(await admin.send('/api/appointments?status=expected')).data.find(item=>item.id===booked.data.reference);const cancelled=await admin.send(`/api/appointments/${appointment.id}/cancel`,'POST',{version:appointment.version,reason:'Patient request'});assert.equal(cancelled.status,200);
+  deadline=Date.now()+3000;while(received.length<2&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));assert.deepEqual(received.map(item=>item.event),['appointment.confirmed','appointment.cancelled']);
+  const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{const stored=db.prepare('SELECT notificationConsentAt FROM appointments WHERE id=?').get(appointment.id);assert.ok(stored.notificationConsentAt);assert.equal(db.prepare("SELECT COUNT(*) count FROM appointment_notifications WHERE status='sent'").get().count,2);}finally{db.close();}
+ }finally{await f.close();await new Promise(resolve=>provider.close(resolve));}
+});
+
 
 test('appointment arrival issues a linked staff queue ticket atomically', async () => {
   const f = await fixture();
@@ -474,7 +489,7 @@ test('practitioner service assignments are validated and preserved across schema
  const admin=f.client();await admin.setup();const existing=await employee(admin,'Existing corporate employee');
  assert.equal(existing.bookable,0);assert.deepEqual(existing.appointmentServices,[]);
  await f.stop();const old=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
- try{old.exec('DROP INDEX appointment_public_request; ALTER TABLE appointments DROP COLUMN bookingPayloadHash; ALTER TABLE appointments DROP COLUMN bookingRequestHash; ALTER TABLE appointments DROP COLUMN slotBuffer; ALTER TABLE appointments DROP COLUMN slotManaged; ALTER TABLE employees DROP COLUMN availability; ALTER TABLE employees DROP COLUMN bookable; ALTER TABLE employees DROP COLUMN consultationRoom; ALTER TABLE employees DROP COLUMN appointmentServices; PRAGMA user_version=10;');}finally{old.close();}
+ try{old.exec('DROP TABLE appointment_notifications; ALTER TABLE appointments DROP COLUMN notificationConsentAt; DROP INDEX appointment_public_request; ALTER TABLE appointments DROP COLUMN bookingPayloadHash; ALTER TABLE appointments DROP COLUMN bookingRequestHash; ALTER TABLE appointments DROP COLUMN slotBuffer; ALTER TABLE appointments DROP COLUMN slotManaged; ALTER TABLE employees DROP COLUMN availability; ALTER TABLE employees DROP COLUMN bookable; ALTER TABLE employees DROP COLUMN consultationRoom; ALTER TABLE employees DROP COLUMN appointmentServices; PRAGMA user_version=10;');}finally{old.close();}
  await f.start();const operator=f.client();await operator.login('admin');
  const employees=await operator.send('/api/employees');assert.equal(employees.status,200);const migrated=employees.data.find(x=>x.id===existing.id);assert.equal(migrated.name,existing.name);assert.equal(migrated.bookable,0);assert.deepEqual(migrated.appointmentServices,[]);
  const invalid=await operator.send('/api/employees','POST',{name:'Demo Practitioner',bookable:true});assert.equal(invalid.status,400);
