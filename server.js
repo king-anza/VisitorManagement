@@ -302,6 +302,7 @@ const kioskRequests = new Map();
 const trackingRequests = new Map();
 const remoteQueueRequests = new Map();
 const publicBookingRequests = new Map();
+const appointmentKioskRequests = new Map();
 const dummyHash = await passwordHash('unavailable-account-dummy-password');
 const angularRoot = path.join(root, 'client', 'dist', 'client', 'browser');
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ico': 'image/x-icon', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -366,6 +367,33 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === '/api/kiosk/config' && req.method === 'GET') {
       const configuration = settings(); return json(res, 200, { institutionType:configuration.institutionType, brandMark:configuration.brandMark, welcomeText:configuration.welcomeText, publicTheme:configuration.publicTheme, organisationName: configuration.organisationName, siteName: configuration.siteName, privacyNotice: configuration.privacyNotice, biometricNotice: configuration.biometricNotice, biometricAvailable:configuration.institutionType!=='healthcare'&&biometricProvider.configured, notificationAvailable:notificationProvider.configured, kioskTimeoutSeconds:configuration.kioskTimeoutSeconds, services: all("SELECT s.id,s.name,s.description,s.estimatedMinutes,s.priorityEnabled,s.acceptingTickets,s.pausedReason,s.maxWaiting,(SELECT COUNT(*) FROM queue_tickets q WHERE q.serviceId=s.id AND q.status='waiting') waiting FROM queue_services s WHERE s.active=1 ORDER BY s.name COLLATE NOCASE") });
+    }
+    if(route==='/api/kiosk/appointments/arrive'&&req.method==='POST'){
+      if(settings().institutionType!=='healthcare')fail(403,'Healthcare check-in is not enabled.');
+      requireModule('appointmentsEnabled');
+      const rateKey=req.socket.remoteAddress||'local',at=Date.now(),recent=(appointmentKioskRequests.get(rateKey)||[]).filter(value=>at-value<60000);
+      if(recent.length>=10)fail(429,'Too many appointment check-in attempts. Ask reception for assistance.');recent.push(at);appointmentKioskRequests.set(rateKey,recent);
+      const input=await body(req),reference=text(input,'reference',true).toLowerCase(),phoneLast4=text(input,'phoneLast4',true),serviceId=text(input,'queueServiceId',true),requestKey=text(input,'requestKey',true),trackingToken=text(input,'trackingToken',true);
+      if(!/^[a-f0-9-]{36}$/.test(reference)||!/^[0-9]{4}$/.test(phoneLast4)||!/^[a-f0-9-]{36}$/.test(requestKey)||!/^[a-f0-9-]{36}$/.test(trackingToken))fail(404,'Appointment could not be verified. Ask reception for assistance.');
+      const appointment=get('SELECT * FROM appointments WHERE id=?',reference),digits=String(appointment?.phone||'').replace(/\D/g,'');
+      if(!appointment||digits.length<4||digits.slice(-4)!==phoneLast4)fail(404,'Appointment could not be verified. Ask reception for assistance.');
+      if(appointment.status!=='expected')fail(409,'This appointment is not available for check-in. Ask reception for assistance.');
+      if(appointment.slotManaged){const difference=Date.now()-Date.parse(appointment.scheduledFor);if(difference < -60*60000||difference >120*60000)fail(409,'Check-in is available from 60 minutes before until 120 minutes after the appointment. Ask reception for assistance.');}
+      requireModule('queueEnabled');
+      const visitorId=randomUUID(),arrivedAt=now();let ticket;
+      transaction(()=>{
+        const current=get('SELECT * FROM appointments WHERE id=?',reference);
+        if(!current||current.status!=='expected')fail(409,'This appointment is not available for check-in. Ask reception for assistance.');
+        const existing=get('SELECT * FROM visitors WHERE requestKey=?',requestKey);
+        if(existing)fail(409,'This check-in request has already been used.');
+        const badgeCode=`V-${randomUUID().slice(0,8).toUpperCase()}`;
+        run('INSERT INTO visitors(id,profileId,appointmentId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,expectedDeparture,badgeCode,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,checkedIn,requestKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',visitorId,current.profileId,current.id,current.name,current.company,current.email,current.phone,current.hostId,current.host,current.department,current.purpose,current.category,current.vehicle,current.destination,current.expectedEnd&&current.expectedEnd>arrivedAt?current.expectedEnd:null,badgeCode,current.escortRequired,current.escortName,current.inductionAcceptedAt,current.assistanceNotes,current.notes,arrivedAt,requestKey);
+        run("UPDATE appointments SET status='arrived',visitorId=?,version=version+1,updatedAt=? WHERE id=?",visitorId,arrivedAt,current.id);
+        run('UPDATE visitor_profiles SET visitCount=visitCount+1,lastVisitAt=?,updatedAt=? WHERE id=?',arrivedAt,arrivedAt,current.profileId);
+        ticket=createQueueTicket({serviceId,name:current.name,requestKey:randomUUID(),trackingToken,verificationMethod:'manual'},null,'kiosk',visitorId);
+        audit(null,'appointment.kiosk_arrived',current.id,{visitorId,ticketId:ticket.id,serviceId});audit(null,'visitor.checked_in',visitorId,{appointmentId:current.id,source:'kiosk'});
+      });
+      void processQueueNotifications();return json(res,201,ticket);
     }
     if(route==='/api/kiosk/biometric/verify'&&req.method==='POST'){
       if(settings().institutionType==='healthcare')fail(403,'Biometrics are disabled for healthcare demo.');
