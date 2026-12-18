@@ -21,6 +21,7 @@ export class Kiosk implements OnInit,OnDestroy {
   @ViewChild('scanDialog') scanDialog?:ElementRef<HTMLDialogElement>;
   readonly config=signal<KioskConfig|null>(null);
   readonly ticket=signal<QueueTicket|null>(null);
+  readonly appointmentMode=signal(false);
   readonly photo=signal('');
   readonly biometricToken=signal('');
   readonly biometricVerified=signal(false);
@@ -33,6 +34,7 @@ export class Kiosk implements OnInit,OnDestroy {
   readonly secondsRemaining=signal(120);
   readonly available=computed(()=>this.config()?.services.some(service=>!!service.acceptingTickets&&service.waiting<service.maxWaiting)??false);
   readonly form=this.fb.nonNullable.group({serviceId:['',Validators.required],name:['',[Validators.required,Validators.maxLength(120)]],phone:['',[Validators.maxLength(120)]],identification:['',[Validators.maxLength(120)]],priority:[false],notificationConsent:[false],photoConsent:[false],biometricConsent:[false]});
+  readonly appointmentForm=this.fb.nonNullable.group({reference:['',[Validators.required,Validators.pattern(/^[a-fA-F0-9-]{36}$/)]],phoneLast4:['',[Validators.required,Validators.pattern(/^\d{4}$/)]],queueServiceId:['',Validators.required]});
   private lastActivity=Date.now();
   private requestKey='';
   private trackingToken='';
@@ -68,7 +70,12 @@ export class Kiosk implements OnInit,OnDestroy {
     this.busy.set(true);this.error.set('');this.requestKey||=crypto.randomUUID();this.trackingToken||=crypto.randomUUID();
     try{const value=this.form.getRawValue(),healthcare=this.config()?.institutionType==='healthcare',method=healthcare?'manual':this.biometricToken()?'biometric':this.photo()?'camera':value.identification?'card':'manual';if(healthcare){value.identification='';value.priority=false;value.biometricConsent=false;value.photoConsent=false;}const ticket=await this.api.join({...value,verificationMethod:method,biometricConsent:['camera','biometric'].includes(method)?value.biometricConsent:false,biometricToken:this.biometricToken(),requestKey:this.requestKey,trackingToken:this.trackingToken});this.ticket.set(ticket);this.requestKey='';this.trackingToken='';this.camera.stop();this.serverReachable.set(true);}catch(e){this.fail(e);this.serverReachable.set((e as {status?:number}).status!==0&&navigator.onLine);}finally{this.busy.set(false);}
   }
-  reset():void{this.ticket.set(null);this.photo.set('');this.biometricToken.set('');this.biometricVerified.set(false);this.scannerReady.set(false);this.scannedFormat.set('');this.requestKey='';this.trackingToken='';this.error.set('');this.form.reset({serviceId:'',name:'',phone:'',identification:'',priority:false,notificationConsent:false,photoConsent:false,biometricConsent:false});this.camera.stop();this.barcode.stop();this.scanDialog?.nativeElement.close();this.activity();void this.loadConfig(true);}
+  async checkInAppointment():Promise<void>{
+    this.activity();if(this.appointmentForm.invalid){this.appointmentForm.markAllAsTouched();return;}if(!this.online()||!this.serverReachable()){this.error.set(this.t('offlineSubmit'));return;}
+    this.busy.set(true);this.error.set('');this.requestKey||=crypto.randomUUID();this.trackingToken||=crypto.randomUUID();
+    try{const ticket=await this.api.appointmentArrival({...this.appointmentForm.getRawValue(),requestKey:this.requestKey,trackingToken:this.trackingToken});this.ticket.set(ticket);this.requestKey='';this.trackingToken='';this.serverReachable.set(true);}catch(e){this.fail(e);this.serverReachable.set((e as {status?:number}).status!==0&&navigator.onLine);}finally{this.busy.set(false);}
+  }
+  reset():void{this.ticket.set(null);this.appointmentMode.set(false);this.photo.set('');this.biometricToken.set('');this.biometricVerified.set(false);this.scannerReady.set(false);this.scannedFormat.set('');this.requestKey='';this.trackingToken='';this.error.set('');this.form.reset({serviceId:'',name:'',phone:'',identification:'',priority:false,notificationConsent:false,photoConsent:false,biometricConsent:false});this.appointmentForm.reset({reference:'',phoneLast4:'',queueServiceId:''});this.camera.stop();this.barcode.stop();this.scanDialog?.nativeElement.close();this.activity();void this.loadConfig(true);}
   private updateCountdown():void{if(this.busy())return;const timeout=this.config()?.kioskTimeoutSeconds||120,remaining=Math.max(0,timeout-Math.floor((Date.now()-this.lastActivity)/1000));this.secondsRemaining.set(remaining);if(remaining===0)this.reset();}
   private fail(e:unknown):void{const v=e as {error?:{error?:string},message?:string};this.error.set(v?.error?.error||v?.message||this.t('requestFailed'));}
 }
