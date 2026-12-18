@@ -19,6 +19,7 @@
     <form class="kiosk-card" [formGroup]="appointmentForm" (ngSubmit)="checkInAppointment()" (input)="activity()">
       <div class="eyebrow">APPOINTMENT ARRIVAL</div><h1>Check in privately</h1><p>Your details are used only to match the booking. No patient name is shown on the public screen.</p>
       <label>Booking reference *<input formControlName="reference" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+      @if(barcode.supported()){<button type="button" class="button secondary scan-code" data-testid="scan-booking-reference" (click)="openCodeScanner('appointment')">Scan booking QR code</button>}@else{<small>Camera QR scanning is unavailable. Enter the booking reference manually.</small>}
       <label>Last 4 digits of mobile number *<input formControlName="phoneLast4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"></label>
       <label>Arrival queue *<select formControlName="queueServiceId"><option value="">Choose queue</option>@for(service of config()?.services||[];track service.id){<option [value]="service.id" [disabled]="!service.acceptingTickets||service.waiting>=service.maxWaiting">{{service.name}} · {{!service.acceptingTickets?(service.pausedReason||'Paused'):(service.waiting>=service.maxWaiting?'Full':'Available')}}</option>}</select></label>
       <p class="privacy-notice">Check-in is available from 60 minutes before until 120 minutes after the appointment. If the booking cannot be verified, ask reception for assistance.</p>
@@ -55,7 +56,7 @@
     </form>
   }
   <dialog #scanDialog class="scan-dialog" (cancel)="closeCodeScanner();$event.preventDefault()">
-    <div class="dialog-heading"><div><div class="eyebrow">{{t('cameraScanner')}}</div><h2>{{t('holdCode')}}</h2></div><button type="button" class="close" [attr.aria-label]="t('closeScanner')" (click)="closeCodeScanner()">×</button></div>
+    <div class="dialog-heading"><div><div class="eyebrow">{{t('cameraScanner')}}</div><h2>{{scanTarget()==='appointment'?'Scan booking QR code':t('holdCode')}}</h2></div><button type="button" class="close" [attr.aria-label]="t('closeScanner')" (click)="closeCodeScanner()">×</button></div>
     <video #scanVideo playsinline muted [attr.aria-label]="t('liveCamera')"></video><p>{{t('supported',{formats:barcode.formats().join(', ')||t('checking')})}}</p>
     @if(barcode.error()){<p class="form-error" role="alert">{{barcode.error()}}</p>}
     <div class="dialog-footer"><span>{{t('noImageStored')}}</span><button type="button" class="button secondary" (click)="closeCodeScanner()">{{t('cancel')}}</button></div>
