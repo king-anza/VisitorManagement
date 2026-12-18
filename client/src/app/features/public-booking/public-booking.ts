@@ -10,7 +10,7 @@ export class PublicBooking implements OnInit{
  readonly service=signal('');readonly hostId=signal('');readonly date=signal('');
  readonly services=computed(()=>[...new Set(this.config()?.practitioners.flatMap(p=>p.services)||[])].sort());
  readonly providers=computed(()=>this.config()?.practitioners.filter(p=>p.services.includes(this.service()))||[]);
- readonly form=this.fb.nonNullable.group({name:['',[Validators.required,Validators.maxLength(120)]],phone:['',[Validators.required,Validators.pattern(/^[+0-9 ()-]{7,25}$/)]],email:['',[Validators.email,Validators.maxLength(120)]],privacyAccepted:[false,Validators.requiredTrue]});
+ readonly form=this.fb.nonNullable.group({name:['',[Validators.required,Validators.maxLength(120)]],phone:['',[Validators.required,Validators.pattern(/^[+0-9 ()-]{7,25}$/)]],email:['',[Validators.email,Validators.maxLength(120)]],notificationConsent:[false],privacyAccepted:[false,Validators.requiredTrue]});
  async ngOnInit():Promise<void>{try{const c=await this.api.bookingConfig();this.config.set(c);this.date.set(c.today);}catch(e){this.fail(e);}}
  resetSlots():void{this.slots.set([]);this.selected.set(null);this.searched.set(false);}
  async find():Promise<void>{if(!this.service()||!this.date()||this.busy())return;this.busy.set(true);this.error.set('');this.resetSlots();try{this.slots.set(await this.api.publicSlots(this.date(),this.service(),this.hostId()));this.searched.set(true);}catch(e){this.fail(e);}finally{this.busy.set(false);}}
