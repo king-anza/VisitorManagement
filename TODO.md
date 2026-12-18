@@ -54,7 +54,7 @@ This file tracks every improvement proposed in the product review. A checked box
 
 #### M06 — Notifications and reporting
 - [ ] M06.1 Generic appointment confirmations, reminders, cancellation/rescheduling notifications with consent and contact verification; do not include clinical details. **PARTIAL — LOCAL TESTS PASSED 2026-12-18:** explicit mobile opt-in plus privacy-limited confirmation, cancellation and rescheduling messages verified; reminders and contact verification remain outstanding.
-- [ ] M06.2 Reuse durable notification delivery/retry adapter; provider configuration, delivery status and safe failure handling. **IMPLEMENTED — CI PENDING:** appointment notifications share the configured HTTPS provider, durable outbox, exponential retry, failure state and safe generic payload; 25 backend tests, 8 Angular tests and production build passed locally.
+- [x] M06.2 Reuse durable notification delivery/retry adapter; provider configuration, delivery status and safe failure handling. Appointment notifications share the configured HTTPS provider, durable outbox, exponential retry, failure state and privacy-limited payload. Verified by 25 backend tests, 8 Angular tests, production build and browser CI in run 50355070055 on 2026-12-18.
 - [ ] M06.3 Reports: scheduled versus arrived, no-shows, walk-ins, queue wait/service times, abandonment and practitioner/service demand. **PARTIAL — TEST PENDING**: Daily appointment demand, arrivals, no-shows, walk-ins and wait/service averages; abandonment remains in existing queue report.
 - [ ] M06.4 Privacy-limited report exports and dashboard filters; restrict access to authorised staff. **PARTIAL — TEST PENDING**: Aggregate CSV export without patient names and date filter, dashboard role scoping.
 
