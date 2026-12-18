@@ -11,12 +11,13 @@ export function restoreBackup(source, destination) {
   try {
     if (sourceDb.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('Backup failed integrity verification.');
     const version = sourceDb.prepare('PRAGMA user_version').get().user_version;
-    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(version)) throw new Error('Unsupported backup schema version.');
+    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(version)) throw new Error('Unsupported backup schema version.');
     const tables = ['visitors', 'employees', 'users', 'sessions', 'audit', 'metadata'];
     if (version >= 2) tables.push('visitor_profiles', 'appointments');
     if (version >= 3) tables.push('emergencies', 'emergency_visitors');
     if (version >= 5) tables.push('queue_services', 'queue_counters', 'queue_tickets', 'queue_events');
     if (version >= 9) tables.push('queue_notifications');
+    if (version >= 14) tables.push('appointment_notifications');
     for (const name of tables) sourceDb.prepare(`SELECT * FROM ${name} LIMIT 0`).all();
     if (sourceDb.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Backup contains broken record relationships.');
     fs.mkdirSync(target, { recursive: true });
