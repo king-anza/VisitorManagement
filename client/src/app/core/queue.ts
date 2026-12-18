@@ -7,6 +7,7 @@ type Payload=Record<string,unknown>;
  kioskConfig():Promise<KioskConfig>{return this.api.get('/api/kiosk/config');}
  verifyBiometric(image:string,identification:string,consent:boolean):Promise<{verified:true;token:string;expiresInSeconds:number}>{return this.api.post('/api/kiosk/biometric/verify',{image,identification,consent});}
  join(value:Payload):Promise<QueueTicket>{return this.api.post('/api/kiosk/tickets',value);}
+ appointmentArrival(value:Payload):Promise<QueueTicket>{return this.api.post('/api/kiosk/appointments/arrive',value);}
  remoteJoin(value:Payload):Promise<QueueTicket>{return this.api.post('/api/public/queue/tickets',value);}
  track(id:string,token:string):Promise<QueueTracking>{return this.api.get(`/api/kiosk/tickets/${id}/status?${new URLSearchParams({token})}`);}
  cancelTracked(id:string,token:string):Promise<QueueTracking>{return this.api.post(`/api/kiosk/tickets/${id}/status`,{token});}
