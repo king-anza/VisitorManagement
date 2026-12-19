@@ -374,7 +374,7 @@ test('opt-in queue messages use the durable notification outbox', async () => {
 });
 
 test('opt-in appointment messages use a durable privacy-limited outbox',async()=>{
- const received=[];const provider=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({reference:`appointment-${received.length}`}));});
+ const received=[];const provider=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));res.writeHead(received.length===3?503:200,{'Content-Type':'application/json'});res.end(JSON.stringify({reference:`appointment-${received.length}`}));});
  await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));const port=provider.address().port,f=await fixture(undefined,{QUEUE_NOTIFICATION_PROVIDER_URL:`http://127.0.0.1:${port}/messages`});
  try{
   const admin=f.client(),anonymous=f.client();await admin.setup();const configuration=(await admin.send('/api/settings')).data;await admin.send('/api/settings','PUT',{...configuration,institutionType:'healthcare',publicBookingEnabled:true,categories:[...new Set([...configuration.categories,'Patient'])]});
@@ -384,7 +384,10 @@ test('opt-in appointment messages use a durable privacy-limited outbox',async()=
   let deadline=Date.now()+3000;while(received.length<1&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));assert.equal(received[0].event,'appointment.confirmed');assert.equal(received[0].destination,'+27820000000');assert.ok(!JSON.stringify(received[0]).includes('Notification Patient'));assert.ok(!JSON.stringify(received[0]).includes('Consultation'));
   const appointment=(await admin.send('/api/appointments?status=expected')).data.find(item=>item.id===booked.data.reference);const cancelled=await admin.send(`/api/appointments/${appointment.id}/cancel`,'POST',{version:appointment.version,reason:'Patient request'});assert.equal(cancelled.status,200);
   deadline=Date.now()+3000;while(received.length<2&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));assert.deepEqual(received.map(item=>item.event),['appointment.confirmed','appointment.cancelled']);
-  const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{const stored=db.prepare('SELECT notificationConsentAt FROM appointments WHERE id=?').get(appointment.id);assert.ok(stored.notificationConsentAt);assert.equal(db.prepare("SELECT COUNT(*) count FROM appointment_notifications WHERE status='sent'").get().count,2);}finally{db.close();}
+  const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{const stored=db.prepare('SELECT notificationConsentAt FROM appointments WHERE id=?').get(appointment.id);assert.ok(stored.notificationConsentAt);assert.equal(db.prepare("SELECT COUNT(*) count FROM appointment_notifications WHERE status='sent'").get().count,2);
+   const rebook=await anonymous.send('/api/public/booking/create','POST',{...payload,requestKey:randomUUID()});assert.equal(rebook.status,201);
+   const until=Date.now()+3000;let row;while(Date.now()<until){row=db.prepare('SELECT status,attempts,nextAttemptAt FROM appointment_notifications WHERE appointmentId=?').get(rebook.data.reference);if(row?.attempts===1)break;await new Promise(resolve=>setTimeout(resolve,25));}
+   assert.equal(row?.attempts,1);assert.equal(row.status,'pending');assert.ok(Date.parse(row.nextAttemptAt)>Date.now());}finally{db.close();}
  }finally{await f.close();await new Promise(resolve=>provider.close(resolve));}
 });
 
@@ -400,10 +403,14 @@ test('appointment arrival issues a linked staff queue ticket atomically', async 
       assert.equal(booked.status,201,JSON.stringify(booked.data));return booked.data;
     }
     const first=await book('Demo Patient One'), second=await book('Demo Patient Two');
-    const arrive=(item)=>admin.send(`/api/appointments/${item.id}/arrive`,'POST',{version:item.version,requestKey:randomUUID(),queueServiceId:service.data.id});
+    const old=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
+    try{old.prepare('UPDATE appointments SET slotManaged=1,scheduledFor=? WHERE id=?').run(new Date(Date.now()-3*3600000).toISOString(),first.id);}finally{old.close();}
+    const arrive=(item,reason=item.id===first.id?'Late fictional arrival':'')=>admin.send(`/api/appointments/${item.id}/arrive`,'POST',{version:item.version,requestKey:randomUUID(),queueServiceId:service.data.id,arrivalOverrideReason:reason});
+    assert.equal((await arrive(first,'')).status,400);
     const paused=await admin.send(`/api/queue/services/${service.data.id}/availability`,'POST',{version:service.data.version,acceptingTickets:false,reason:'Demo pause'});
     assert.equal(paused.status,200,JSON.stringify(paused.data));
     assert.equal((await arrive(first)).status,409);
+    assert.ok(!(await admin.send('/api/audit')).data.items.some(e=>e.action==='appointment.arrival_override'&&e.entityId===first.id));
     const stillExpected=await admin.send('/api/appointments?status=expected');
     assert.ok(stillExpected.data.some(x=>x.id===first.id));
     assert.equal((await admin.send('/api/queue/tickets')).data.length,0);
@@ -418,6 +425,7 @@ test('appointment arrival issues a linked staff queue ticket atomically', async 
     assert.deepEqual(simultaneous.map(r=>r.status).sort((a,b)=>a-b),[201,409]);
     const accepted=simultaneous.find(r=>r.status===201);
     assert.equal(accepted.data.queueTicketNumber,'RX-001');
+    assert.equal((await admin.send('/api/audit')).data.items.filter(e=>e.action==='appointment.arrival_override'&&e.entityId===first.id).length,1);
     const tickets=await admin.send('/api/queue/tickets');assert.equal(tickets.data.length,1);assert.equal(tickets.data[0].visitorId,accepted.data.id);assert.equal(tickets.data[0].source,'staff');
     assert.equal((await arrive(first)).status,409);
     const blocked=await arrive(second);assert.equal(blocked.status,409);
@@ -465,7 +473,13 @@ test('workspace modules are independently configurable and disabled endpoints ar
  const roster=await admin.send('/api/safety/onsite');assert.equal(roster.status,200);assert.ok(roster.data.some(x=>x.id===arrive.data.id));
  assert.equal((await admin.send('/api/visitors/'+arrive.data.id+'/checkout','POST',{version:arrive.data.version})).status,200);
  const disabled=await admin.send('/api/settings','PUT',{...saved.data,appointmentsEnabled:false});assert.equal(disabled.status,200);assert.equal((await admin.send('/api/appointments')).status,403);assert.equal((await admin.send('/api/visitor-profiles')).status,403);
- const restored=await admin.send('/api/settings','PUT',{...disabled.data,queueEnabled:true,visitorsEnabled:true,appointmentsEnabled:true});assert.equal(restored.status,200);assert.equal((await admin.send('/api/appointments')).status,200);
+ const {visitorsEnabled,appointmentsEnabled,queueEnabled,...oldClient}=disabled.data;
+ const preserved=await admin.send('/api/settings','PUT',oldClient);assert.equal(preserved.status,200);
+ await f.stop();await f.start();await admin.login('admin');
+ const persisted=(await admin.send('/api/settings')).data;
+ assert.deepEqual([persisted.visitorsEnabled,persisted.appointmentsEnabled,persisted.queueEnabled],[false,false,false]);
+ assert.equal(persisted.institutionType,'healthcare');
+ const restored=await admin.send('/api/settings','PUT',{...persisted,queueEnabled:true,visitorsEnabled:true,appointmentsEnabled:true});assert.equal(restored.status,200);assert.equal((await admin.send('/api/appointments')).status,200);
  }finally{await f.close();}
 });
 
@@ -623,8 +637,16 @@ test('medical dashboard scopes practitioners, preserves journey history and hide
  const otherTicket=all.journeys.find(j=>j.id===unassigned.data.id);assert.equal((await host.send('/api/appointments/practitioner-action','POST',{ticketId:otherTicket.ticketId,version:otherTicket.ticketVersion,action:'call'})).status,404);
  assert.equal((await host.send('/api/appointments/journey-history?id='+unassigned.data.id)).status,404);
  const ticket=mine.journeys[0];const called=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:ticket.ticketVersion,action:'call'});assert.equal(called.status,200,JSON.stringify(called.data));
+ const recalled=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:called.data.version,action:'recall'});assert.equal(recalled.status,200);
  const display=(await f.client().send('/api/kiosk/display')).data;assert.equal(display[0].service,'');assert.equal(display[0].name,undefined);
- const started=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:called.data.version,action:'start'});assert.equal(started.status,200);const completed=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:started.data.version,action:'complete'});assert.equal(completed.status,200);
- const history=(await host.send('/api/appointments/journey-history?id='+own.data.id)).data;assert.ok(history.some(x=>x.action==='queue.complete'));assert.equal((await f.client().send('/api/appointments/dashboard')).status,401);
+ const started=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:recalled.data.version,action:'start'});assert.equal(started.status,200);const completed=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:started.data.version,action:'complete'});assert.equal(completed.status,200);
+ const checkedOut=await admin.send('/api/visitors/'+own.data.id+'/checkout','POST',{version:own.data.version});assert.equal(checkedOut.status,200);
+ const noShow=await admin.send('/api/queue/next','POST',{serviceId:service.data.id,desk:'Desk 2'});assert.equal(noShow.status,200);
+ assert.equal((await admin.send('/api/queue/tickets/'+noShow.data.id+'/no-show','POST',{version:noShow.data.version})).status,200);
+ const summary=(await admin.send('/api/appointments/dashboard')).data;
+ assert.equal(summary.stats.abandoned,1);assert.equal(summary.stats.abandonmentRate,50);assert.equal(summary.stats.onSite,1);
+ assert.ok(summary.stats.averageWaitMinutes!==null&&summary.stats.averageServiceMinutes!==null);
+ const history=(await host.send('/api/appointments/journey-history?id='+own.data.id)).data;
+ assert.deepEqual(history.map(x=>x.action),['visitor.checked_in','queue.joined','queue.call','queue.recall','queue.start','queue.complete','visitor.checked_out']);assert.equal((await f.client().send('/api/appointments/dashboard')).status,401);
  }finally{await f.close();}
 });

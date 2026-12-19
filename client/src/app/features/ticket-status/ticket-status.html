@@ -7,7 +7,7 @@
   @if(ticket();as item){
     <section class="tracking-card" aria-live="polite">
       <div class="eyebrow">{{item.service}}</div><h1>{{item.ticketNumber}}</h1>
-      @if(item.status==='waiting'){<strong class="position">{{item.position}}</strong><p>{{t('position')}}</p><p>{{t('estimatedWait',{minutes:item.estimatedWaitMinutes,unit:t(item.estimatedWaitMinutes===1?'minute':'minutes')})}}</p><button class="button secondary" [disabled]="busy()" (click)="cancel()">{{t('cancelTicket')}}</button>}
+      @if(item.status==='waiting'){<strong class="position">{{item.position}}</strong><p>{{t('position')}}</p><p>{{t('estimatedWait',{minutes:item.estimatedWaitMinutes,unit:t(item.estimatedWaitMinutes===1?'minute':'minutes')})}}</p><p>{{t('estimateCaveat')}}</p><button class="button secondary" [disabled]="busy()" (click)="cancel()">{{t('cancelTicket')}}</button>}
       @if(item.status==='called'){<h2>{{t('proceed',{desk:item.desk||t('serviceDesk')})}}</h2><p>{{t('called')}}</p>}
       @if(item.status==='serving'){<h2>{{t('serving',{desk:item.desk||t('serviceDesk')})}}</h2>}
       @if(item.status==='completed'){<h2>{{t('completed')}}</h2><p>{{t('thanks')}}</p>}

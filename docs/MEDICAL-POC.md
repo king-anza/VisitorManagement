@@ -12,6 +12,10 @@ Set two distinct strong passwords in the local shell as DEMO_ADMIN_PASSWORD and 
 
 Set DATA_DIR to the printed path, ensure external queue notification and biometric providers are disabled, and run `npm run serve`. Open http://localhost:3000. Re-run the seed to obtain a fresh isolated demo; there is no destructive reset endpoint.
 
+## Upgrading an existing demo
+
+Back up the existing workspace first. Old settings without module flags keep corporate behaviour: Visitors, Appointments and Queue are enabled by default. Explicit switches and institution type persist across restarts; an older settings client that omits flags does not turn those modules back on. Disable modules only after resolving active bookings or tickets.
+
 ## Walkthrough
 1. Open Settings: inspect healthcare mode, branding, public demo booking and configured calendar.
 2. Open /book: select a service, practitioner, date and time. Enter fictional details and acknowledge privacy. Save reference.
@@ -20,9 +24,15 @@ Set DATA_DIR to the printed path, ensure external queue notification and biometr
 5. Call and start the reception ticket, then transfer to Assessment. Call, start and transfer to Consultation.
 6. Sign in as demo.practitioner. Open My consultations; call next, start and complete the assigned ticket.
 7. Reception: check out the completed patient. Review journey history, dashboard and anonymous aggregate CSV.
-8. Show /queue-display: ticket numbers and desk only. Use /kiosk and /join-queue for manual queue entry; QR reference check-in remains outstanding.
+8. Show /queue-display: ticket numbers and desk only. Use /kiosk for either manual walk-in queue entry or appointment check-in with the booking reference and last four digits of the fictional mobile number. Use a booking QR or type the reference if the camera is unavailable. Kiosk appointment arrival requires the booking to be within its arrival window; use the reasoned staff override for a scheduled demo outside that window. Keep the tracking link private. Estimated waits can change when staff prioritise urgent cases.
 
 The seed leaves one future booking, a walk-in waiting and a completed patient journey. Queue service names must match practitioner service labels. The emergency workflow is human-controlled, not an automated clinical decision.
+
+## Quick-start and feedback recording
+
+- Reception: find the reference, verify identity in person, choose the correct queue, then tell the visitor their ticket number. Use Reception → Assessment → Consultation; check out only after the ticket is closed.
+- Practitioner: use My consultations, call the next assigned ticket, start and complete it. Contact reception for transfers; do not enter clinical notes.
+- Record the scenario, expected/actual outcome, PASS/FAIL, defect or question, owner and agreed follow-up. Keep feedback fictional and confirm workflow and fallback with the medical centre before considering real use.
 
 ## Acceptance checklist
 - Verify slot conflicts, cancellation, queue pause/full rollback and duplicate arrivals.

@@ -46,15 +46,21 @@ try{
  const transition=(ticket,action,extra={})=>admin('/api/queue/tickets/'+ticket.id+'/'+action,'POST',{version:ticket.version,...extra});
  let ticket=await call(reception,'Desk 1');assert.equal(ticket.visitorId,visit.id);
  ticket=await transition(ticket,'start');ticket=await transition(ticket,'transfer',{serviceId:assessment.id});
- ticket=await call(assessment,'Room 1');ticket=await transition(ticket,'start');await transition(ticket,'transfer',{serviceId:consultation.id});
+ const originalTicketId=ticket.id;
+ ticket=await call(assessment,'Room 1');assert.equal(ticket.id,originalTicketId);ticket=await transition(ticket,'start');await transition(ticket,'transfer',{serviceId:consultation.id});
  const walk=await admin('/api/appointments/walk-in','POST',{name:'Fictional Walk-in',hostId:other.id,queueServiceId:reception.id,requestKey:randomUUID()},201);
  await doctor('/api/auth/login','POST',{username:'demo.practitioner',password:hostPassword});
  const dash=await doctor('/api/appointments/dashboard'),journey=dash.journeys.find(j=>j.id===visit.id);assert.ok(journey);assert.ok(!dash.journeys.some(j=>j.id===walk.id));
+ assert.equal(journey.ticketId,originalTicketId);
+ await admin('/api/visitors/'+visit.id+'/checkout','POST',{version:visit.version},409);
  const act=(version,action)=>doctor('/api/appointments/practitioner-action','POST',{ticketId:journey.ticketId,version,action});
  ticket=await act(journey.ticketVersion,'call');ticket=await act(ticket.version,'start');await act(ticket.version,'complete');
  const history=await doctor('/api/appointments/journey-history?id='+visit.id);assert.equal(history.filter(e=>e.action==='queue.transfer').length,2);
  await admin('/api/visitors/'+visit.id+'/checkout','POST',{version:visit.version});
- assert.equal((await admin('/api/appointments/dashboard')).stats.walkIns,1);
+ const receptionDash=await admin('/api/appointments/dashboard');
+ assert.equal(receptionDash.stats.walkIns,1);assert.equal(receptionDash.stats.onSite,1);
+ assert.equal(receptionDash.journeys.filter(j=>j.appointmentId===appointment.id).length,1);
+ assert.equal((await admin('/api/appointments/journey-history?id='+visit.id)).at(-1).action,'visitor.checked_out');
  await writeFile(path.join(dir,'FICTIONAL-DEMO.txt'),'Fictional demonstration only.\n',{flag:'wx'});
  console.log('Demo journey verified: booking, arrival, walk-in, assessment, consultation, practitioner scope, checkout.');
  if(!verify){console.log('DATA_DIR='+dir);console.log('Accounts: demo.admin and demo.practitioner (use your configured passwords).');console.log('Expected booking reference: '+expected.reference);}
