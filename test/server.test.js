@@ -576,7 +576,10 @@ test('public and staff appointments share slot protection, closure rules and saf
  const after=(await admin.send('/api/appointments?status=all')).data.find(x=>x.id===created.id);
  assert.equal(after.scheduledFor,first.scheduledFor);assert.equal(after.version,created.version);
  assert.equal((await admin.send('/api/appointments/'+occupied.data.id+'/cancel','POST',{version:occupied.data.version,reason:'Demo cancellation'})).status,200);
- const cancelled=await admin.send('/api/appointments/'+created.id+'/cancel','POST',{version:created.version,reason:'Demo cancellation'});assert.equal(cancelled.status,200);
+ const moved=await admin.send('/api/appointments/'+created.id,'PUT',{...created,scheduledFor:second.scheduledFor,expectedEnd:second.expectedEnd,reason:'Verified managed reschedule'});
+ assert.equal(moved.status,200,JSON.stringify(moved.data));assert.equal(moved.data.scheduledFor,second.scheduledFor);assert.equal(moved.data.version,created.version+1);
+ assert.ok((await admin.send('/api/audit')).data.items.some(e=>e.action==='appointment.updated'&&e.entityId===created.id&&e.details.reason==='Verified managed reschedule'));
+ const cancelled=await admin.send('/api/appointments/'+created.id+'/cancel','POST',{version:moved.data.version,reason:'Demo cancellation'});assert.equal(cancelled.status,200);
  assert.equal((await anonymous.send('/api/public/booking/slots?'+query)).data.length,5);
  const settings=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...settings,closureDates:[date]})).status,200);assert.deepEqual((await anonymous.send('/api/public/booking/slots?'+query)).data,[]);
  }finally{await f.close();}
@@ -592,6 +595,8 @@ test('medical reception reference and walk-in journeys enforce privacy, queue ca
  const input={name:'Demo Walk In',hostId:host.id,queueServiceId:service.data.id,requestKey:randomUUID(),priority:true,priorityReason:'Staff assistance'};
  const created=await admin.send('/api/appointments/walk-in','POST',input);assert.equal(created.status,201,JSON.stringify(created.data));assert.ok(created.data.queueTicketNumber);
  const repeated=await admin.send('/api/appointments/walk-in','POST',input);assert.equal(repeated.status,200);assert.equal(repeated.data.id,created.data.id);
+ const secondService=await admin.send('/api/queue/services','POST',{name:'Assessment',prefix:'AS',active:true,estimatedMinutes:10,maxWaiting:1,priorityEnabled:false});assert.equal(secondService.status,201);
+ assert.equal((await admin.send('/api/appointments/walk-in','POST',{...input,queueServiceId:secondService.data.id})).status,409);
  const rejected=await admin.send('/api/appointments/walk-in','POST',{...input,name:'Full Queue',requestKey:randomUUID()});assert.equal(rejected.status,409);
  const journeys=await admin.send('/api/appointments/journeys');assert.equal(journeys.status,200);assert.equal(journeys.data.length,1);assert.equal(journeys.data[0].id,created.data.id);
  assert.equal((await admin.send('/api/visitors/'+created.data.id+'/checkout','POST',{version:created.data.version})).status,409);
@@ -641,7 +646,8 @@ test('medical dashboard scopes practitioners, preserves journey history and hide
  const display=(await f.client().send('/api/kiosk/display')).data;assert.equal(display[0].service,'');assert.equal(display[0].name,undefined);
  const started=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:recalled.data.version,action:'start'});assert.equal(started.status,200);const completed=await host.send('/api/appointments/practitioner-action','POST',{ticketId:ticket.ticketId,version:started.data.version,action:'complete'});assert.equal(completed.status,200);
  const checkedOut=await admin.send('/api/visitors/'+own.data.id+'/checkout','POST',{version:own.data.version});assert.equal(checkedOut.status,200);
- const noShow=await admin.send('/api/queue/next','POST',{serviceId:service.data.id,desk:'Desk 2'});assert.equal(noShow.status,200);
+ const noShow=await admin.send('/api/queue/next','POST',{serviceId:service.data.id,desk:'Private Patient Name'});assert.equal(noShow.status,200);
+ const neutral=(await f.client().send('/api/kiosk/display')).data;assert.ok(neutral.some(item=>item.ticketNumber===noShow.data.ticketNumber&&item.desk==='Reception'&&!item.service));assert.doesNotMatch(JSON.stringify(neutral),/Private Patient Name|Other Demo|Consultation/);
  assert.equal((await admin.send('/api/queue/tickets/'+noShow.data.id+'/no-show','POST',{version:noShow.data.version})).status,200);
  const summary=(await admin.send('/api/appointments/dashboard')).data;
  assert.equal(summary.stats.abandoned,1);assert.equal(summary.stats.abandonmentRate,50);assert.equal(summary.stats.onSite,1);

@@ -6,7 +6,7 @@
   @if(!online()||!serverReachable()){<div class="kiosk-connection" role="alert"><strong>{{t(online()?'serverUnavailable':'offline')}}</strong><span>{{t('connectionHelp')}}</span><button type="button" class="button secondary" (click)="loadConfig()">{{t('retry')}}</button></div>}
   @if(secondsRemaining()<=15){<div class="kiosk-timeout" role="status">{{t('clearWarning',{seconds:secondsRemaining()})}}</div>}
 
-  @if(config()?.institutionType==='healthcare'&&!ticket()){<nav class="row-actions" aria-label="Healthcare services"><button class="button secondary" type="button" (click)="appointmentMode.set(!appointmentMode());error.set('');activity()">{{appointmentMode()?'Join as a walk-in':'Check in for appointment'}}</button><a class="button secondary" href="/book">Book an appointment</a><a class="button secondary" href="/join-queue">Join queue remotely</a></nav><p>Use your booking reference and the last four digits of your mobile number to check in. Walk-ins can join below.</p>}
+  @if(config()?.institutionType==='healthcare'&&!ticket()){<nav class="row-actions" aria-label="Healthcare services" data-testid="healthcare-services"><button class="button secondary" type="button" (click)="appointmentMode.set(!appointmentMode());error.set('');activity()">{{t(appointmentMode()?'healthWalkIn':'healthAppointment')}}</button><a class="button secondary" href="/book">{{t('healthBooking')}}</a><a class="button secondary" href="/join-queue">{{t('healthRemote')}}</a></nav><p>Use your booking reference and the last four digits of your mobile number to check in. Walk-ins can join below.</p>}
   @if(ticket();as item){
     <section class="ticket-card" aria-live="polite" (pointerdown)="activity()">
       <div class="success">✓</div><p>{{t('inQueue')}}</p><h1>{{item.ticketNumber}}</h1><strong>{{t('keepNumber')}}</strong>
@@ -17,10 +17,10 @@
     </section>
   } @else if(appointmentMode()) {
     <form class="kiosk-card" [formGroup]="appointmentForm" (ngSubmit)="checkInAppointment()" (input)="activity()">
-      <div class="eyebrow">APPOINTMENT ARRIVAL</div><h1>Check in privately</h1><p>Your details are used only to match the booking. No patient name is shown on the public screen.</p>
-      <label>Booking reference *<input formControlName="reference" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+      <div class="eyebrow">APPOINTMENT ARRIVAL</div><h1>{{t('healthPrivate')}}</h1><p>Your details are used only to match the booking. No patient name is shown on the public screen.</p>
+      <label>{{t('healthReference')}} *<input formControlName="reference" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
       @if(barcode.supported()){<button type="button" class="button secondary scan-code" data-testid="scan-booking-reference" (click)="openCodeScanner('appointment')">Scan booking QR code</button>}@else{<small>Camera QR scanning is unavailable. Enter the booking reference manually.</small>}
-      <label>Last 4 digits of mobile number *<input formControlName="phoneLast4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"></label>
+      <label>{{t('healthMobileDigits')}} *<input formControlName="phoneLast4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"></label>
       <label>Arrival queue *<select formControlName="queueServiceId"><option value="">Choose queue</option>@for(service of config()?.services||[];track service.id){<option [value]="service.id" [disabled]="!service.acceptingTickets||service.waiting>=service.maxWaiting">{{service.name}} · {{!service.acceptingTickets?(service.pausedReason||'Paused'):(service.waiting>=service.maxWaiting?'Full':'Available')}}</option>}</select></label>
       <p class="privacy-notice">Check-in is available from 60 minutes before until 120 minutes after the appointment. If the booking cannot be verified, ask reception for assistance.</p>
       @if(appointmentForm.touched&&appointmentForm.invalid){<p class="form-error">Enter the full booking reference, four mobile digits and an available queue.</p>}@if(error()){<p class="form-error" role="alert">{{error()}}</p>}

@@ -19,12 +19,12 @@ Back up the existing workspace first. Old settings without module flags keep cor
 ## Walkthrough
 1. Open Settings: inspect healthcare mode, branding, public demo booking and configured calendar.
 2. Open /book: select a service, practitioner, date and time. Enter fictional details and acknowledge privacy. Save reference.
-3. Reception: select Reception queue, locate the reference, confirm identity in person and check in. If outside the arrival window record a fictional demonstration reason.
+3. Reception: use the daily calendar to preview the filtered schedule and switch back to the appointment list to edit or check in. Select Reception queue, locate the reference, confirm identity in person and check in. If outside the arrival window record a fictional demonstration reason.
 4. Register a fictional walk-in in Appointments.
 5. Call and start the reception ticket, then transfer to Assessment. Call, start and transfer to Consultation.
 6. Sign in as demo.practitioner. Open My consultations; call next, start and complete the assigned ticket.
 7. Reception: check out the completed patient. Review journey history, dashboard and anonymous aggregate CSV.
-8. Show /queue-display: ticket numbers and desk only. Use /kiosk for either manual walk-in queue entry or appointment check-in with the booking reference and last four digits of the fictional mobile number. Use a booking QR or type the reference if the camera is unavailable. Kiosk appointment arrival requires the booking to be within its arrival window; use the reasoned staff override for a scheduled demo outside that window. Keep the tracking link private. Estimated waits can change when staff prioritise urgent cases.
+8. Show /queue-display: ticket numbers and desk only. Use /kiosk for either manual walk-in queue entry or appointment check-in with the booking reference and last four digits of the fictional mobile number. Use a booking QR or type the reference if the camera is unavailable. Kiosk appointment arrival requires the booking to be within its arrival window; use the reasoned staff override for a scheduled demo outside that window. Use neutral destination labels such as Desk 2 or Room A; other free text appears as Reception on the public display. The voice toggle is keyboard-operable; public calls also update a screen-reader status. Keep the tracking link private. Estimated waits can change when staff prioritise urgent cases.
 
 The seed leaves one future booking, a walk-in waiting and a completed patient journey. Queue service names must match practitioner service labels. The emergency workflow is human-controlled, not an automated clinical decision.
 

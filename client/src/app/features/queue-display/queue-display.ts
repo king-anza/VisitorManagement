@@ -12,7 +12,7 @@ export class QueueDisplay implements OnInit,OnDestroy {
   readonly time=signal(new Date());
   readonly announcements=signal(localStorage.getItem('queue-announcements')==='1');
   readonly announcement=signal('');
-  private seen=new Set<string>();
+  private called=new Set<string>();
   private timer?:number;
 
   ngOnInit():void{void this.load();this.timer=window.setInterval(()=>void this.load(),5000);}
@@ -22,9 +22,11 @@ export class QueueDisplay implements OnInit,OnDestroy {
     try{
       const [next,configuration]=await Promise.all([this.api.display() as Promise<DisplayTicket[]>,this.api.kioskConfig()]);
       this.config.set(configuration);
-      if(this.seen.size&&this.announcements())for(const item of next)if(item.status==='called'&&!this.seen.has(item.ticketNumber))this.speak(item);
-      this.items.set(next);this.seen=new Set(next.map(x=>x.ticketNumber));this.time.set(new Date());
+      const newlyCalled=next.filter(item=>item.status==='called'&&!this.called.has(item.ticketNumber));
+      if(newlyCalled.length){if(this.announcements())for(const item of newlyCalled)this.speak(item);else this.announcement.set(newlyCalled.map(item=>this.messageFor(item)).join(' '));}
+      this.items.set(next);this.called=new Set(next.filter(item=>item.status==='called').map(item=>item.ticketNumber));this.time.set(new Date());
     }catch{/* Keep the most recent display during a short connection loss. */}
   }
-  private speak(item:DisplayTicket):void{const message=`Ticket ${item.ticketNumber.split('').join(' ')}, please proceed to ${item.desk||'the service desk'}.`;this.announcement.set(message);if('speechSynthesis'in window){window.speechSynthesis.cancel();window.speechSynthesis.speak(new SpeechSynthesisUtterance(message));}}
+  private messageFor(item:DisplayTicket):string{return `Ticket ${item.ticketNumber.split('').join(' ')}, please proceed to ${item.desk||'the service desk'}.`;}
+  private speak(item:DisplayTicket):void{const message=this.messageFor(item);this.announcement.set(message);if('speechSynthesis'in window&&'SpeechSynthesisUtterance'in window)window.speechSynthesis.speak(new SpeechSynthesisUtterance(message));}
 }

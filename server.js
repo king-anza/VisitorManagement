@@ -412,7 +412,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (route === '/api/kiosk/display' && req.method === 'GET') {
       const rows=all("SELECT q.ticketNumber,q.status,q.desk,s.name AS service FROM queue_tickets q JOIN queue_services s ON s.id=q.serviceId WHERE q.status IN ('called','serving') AND q.checkedInAt>=? ORDER BY COALESCE(q.calledAt,q.checkedInAt) DESC LIMIT 20",new Date(Date.now()-86400000).toISOString());
-      return json(res,200,settings().institutionType==='healthcare'?rows.map(({service,...row})=>({...row,service:''})):rows);
+      // Staff-entered desk text may contain patient names; publish only neutral room markers.
+      return json(res,200,settings().institutionType==='healthcare'?rows.map(({service,...row})=>({...row,desk:/^(?:Desk|Room|Counter) (?:[A-Z][0-9]{0,2}|[0-9]{1,3})$/i.test(row.desk)?row.desk:'Reception',service:''})):rows);
     }
     const trackingMatch=route.match(/^\/api\/kiosk\/tickets\/([a-f0-9-]{36})\/status$/);
     if(trackingMatch&&['GET','POST'].includes(req.method)){
@@ -658,7 +659,9 @@ const server = http.createServer(async (req, res) => {
         const existing=get('SELECT * FROM visitors WHERE requestKey=?',key);
         if(existing){
           const ticket=get('SELECT * FROM queue_tickets WHERE visitorId=?',existing.id);
-          if(existing.appointmentId||existing.name!==record.name||existing.hostId!==record.hostId||existing.phone!==record.phone||!ticket)fail(409,'Check-in request already used.');
+          const joined=ticket?get("SELECT details FROM queue_events WHERE ticketId=? AND action='queue.joined' ORDER BY id LIMIT 1",ticket.id):null;
+          const originalService=joined?JSON.parse(joined.details).serviceId:ticket?.serviceId;
+          if(existing.appointmentId||existing.name!==record.name||existing.hostId!==record.hostId||existing.phone!==record.phone||!ticket||originalService!==serviceId)fail(409,'Check-in request already used.');
           return {visit:existing,ticket,repeated:true};
         }
         const at=now(),profile=profileFor(record);record.badgeCode='V-'+randomUUID().slice(0,8).toUpperCase();
