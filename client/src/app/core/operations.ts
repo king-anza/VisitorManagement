@@ -15,7 +15,7 @@ export class Operations {
   walkIn(value:Payload):Promise<Visitor&{queueTicketNumber:string}>{return this.api.post('/api/appointments/walk-in',value);}
   medicalDashboard(date:string):Promise<MedicalDashboard>{return this.api.get('/api/appointments/dashboard?'+new URLSearchParams({date}));}
   journeyHistory(id:string):Promise<JourneyEvent[]>{return this.api.get('/api/appointments/journey-history?'+new URLSearchParams({id}));}
-  practitionerAction(ticketId:string,version:number,action:string):Promise<unknown>{return this.api.post('/api/appointments/practitioner-action',{ticketId,version,action});}
+  practitionerAction(ticketId:string,version:number,action:string,serviceId?:string):Promise<unknown>{return this.api.post('/api/appointments/practitioner-action',{ticketId,version,action,serviceId});}
   patientJourneys():Promise<PatientJourney[]>{return this.api.get('/api/appointments/journeys');}
   checkoutJourney(item:PatientJourney):Promise<Visitor>{return this.api.post(`/api/visitors/${item.id}/checkout`,{version:item.version});}
   appointments(status='all'):Promise<Appointment[]>{return this.api.get(`/api/appointments?${new URLSearchParams({status})}`);}

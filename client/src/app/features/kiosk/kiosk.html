@@ -21,17 +21,17 @@
       <label>{{t('healthReference')}} *<input formControlName="reference" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
       @if(barcode.supported()){<button type="button" class="button secondary scan-code" data-testid="scan-booking-reference" (click)="openCodeScanner('appointment')">Scan booking QR code</button>}@else{<small>Camera QR scanning is unavailable. Enter the booking reference manually.</small>}
       <label>{{t('healthMobileDigits')}} *<input formControlName="phoneLast4" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"></label>
-      <label>Arrival queue *<select formControlName="queueServiceId"><option value="">Choose queue</option>@for(service of config()?.services||[];track service.id){<option [value]="service.id" [disabled]="!service.acceptingTickets||service.waiting>=service.maxWaiting">{{service.name}} · {{!service.acceptingTickets?(service.pausedReason||'Paused'):(service.waiting>=service.maxWaiting?'Full':'Available')}}</option>}</select></label>
+      <label>Arrival queue *<select formControlName="queueServiceId"><option value="">Choose queue</option>@for(service of config()?.services||[];track service.id){@if(!config()?.kioskAppointmentQueueId||service.id===config()?.kioskAppointmentQueueId){<option [value]="service.id" [disabled]="!service.acceptingTickets||service.waiting>=service.maxWaiting">{{service.name}} · {{!service.acceptingTickets?(service.pausedReason||'Paused'):(service.waiting>=service.maxWaiting?'Full':'Available')}}</option>}}</select></label>
       <p class="privacy-notice">Check-in is available from 60 minutes before until 120 minutes after the appointment. If the booking cannot be verified, ask reception for assistance.</p>
-      @if(appointmentForm.touched&&appointmentForm.invalid){<p class="form-error">Enter the full booking reference, four mobile digits and an available queue.</p>}@if(error()){<p class="form-error" role="alert">{{error()}}</p>}
-      <button class="button primary kiosk-submit" type="submit" [disabled]="busy()">{{busy()?'Checking in…':'Check in'}}</button>
+      @if(appointmentForm.touched&&appointmentForm.invalid){<p class="form-error" role="alert">Enter the full booking reference, four mobile digits and an available queue.</p>}@if(error()){<p class="form-error" role="alert">{{error()}}</p>}
+      <button class="button primary kiosk-submit" type="submit" [disabled]="busy()" [attr.aria-busy]="busy()">{{busy()?'Checking in…':'Check in'}}</button>
     </form>
   } @else {
     <form class="kiosk-card" [formGroup]="form" (ngSubmit)="submit()" (input)="activity()" (pointerdown)="activity()">
       <div class="eyebrow">{{t('selfService')}}</div><h1>{{t('howHelp')}}</h1><p>{{t('instructions')}}</p>@if(config()?.welcomeText){<p class="custom-welcome">{{config()?.welcomeText}}</p>}
       <label>{{t('service')}} *
         <select formControlName="serviceId"><option value="">{{t('chooseService')}}</option>
-          @for(service of config()?.services||[];track service.id){<option [value]="service.id" [disabled]="!service.acceptingTickets||service.waiting>=service.maxWaiting">{{service.name}} · {{!service.acceptingTickets?(service.pausedReason||t('paused')):(service.waiting>=service.maxWaiting?t('full'):t('aboutMinutes',{minutes:service.estimatedMinutes}))}}</option>}
+          @for(service of config()?.services||[];track service.id){@if(config()?.institutionType!=='healthcare'||!config()?.kioskWalkInQueueId||service.id===config()?.kioskWalkInQueueId){<option [value]="service.id" [disabled]="!service.acceptingTickets||service.waiting>=service.maxWaiting">{{service.name}} · {{!service.acceptingTickets?(service.pausedReason||t('paused')):(service.waiting>=service.maxWaiting?t('full'):t('aboutMinutes',{minutes:service.estimatedMinutes}))}}</option>}}
         </select>
       </label>
       <label>{{t('fullName')}} *<input formControlName="name" autocomplete="name"></label>

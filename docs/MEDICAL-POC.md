@@ -31,8 +31,22 @@ The seed leaves one future booking, a walk-in waiting and a completed patient jo
 ## Quick-start and feedback recording
 
 - Reception: find the reference, verify identity in person, choose the correct queue, then tell the visitor their ticket number. Use Reception → Assessment → Consultation; check out only after the ticket is closed.
-- Practitioner: use My consultations, call the next assigned ticket, start and complete it. Contact reception for transfers; do not enter clinical notes.
+- Practitioner: use My consultations, call the next assigned ticket, start and complete it. Use Transfer only for another service assigned to your account; the ticket is returned to that service’s waiting queue. For other destinations contact reception. Do not enter clinical notes.
 - Record the scenario, expected/actual outcome, PASS/FAIL, defect or question, owner and agreed follow-up. Keep feedback fictional and confirm workflow and fallback with the medical centre before considering real use.
+
+## Kiosk handover and failure rehearsal
+
+1. In Settings → Healthcare kiosk routing, set a walk-in reception host and active queue together. Set an appointment arrival queue separately. Never point either lane at a production service during the rehearsal.
+2. Join as a fictional walk-in. Reception must see one linked visit and ticket. Retry the same request and verify it does not add occupancy. Pause the configured queue and verify the kiosk directs people to reception without silently switching lanes.
+3. Check in a fictional booked arrival using the reference and last four mobile digits. Verify the receipt and waiting-room display carry no patient name or contact details. If starting the wrong workflow, return to the kiosk menu before entering data.
+4. From My consultations, attempt a transfer first to a service not assigned to the account, then to an assigned service. The first must fail without moving the ticket; the second must leave one waiting ticket.
+5. If the kiosk or queue is unavailable, reception manages arrivals directly with the centre’s approved manual procedure. Do not collect medical details or place an urgent case into a routine automated queue. Reconcile the manual counts and open tickets once service is restored. This procedure still requires the centre’s approval.
+
+## Isolated recovery and approval rehearsal
+
+- Rehearse only with the fictional seed. Export a backup, validate and restore it into a new disposable directory with the existing restore command, start the API on loopback, and sign in again. Verify that the original directory is unchanged, sessions did not carry over, and the sample appointment and ticket totals match. Record duration, defects and recovery owner.
+- Do not turn on real notifications or publish the demo as part of recovery testing. If the restore or authentication check fails, leave the original directory untouched and escalate to the nominated operator. Load/failover, provider and live HTTPS acceptance are separate.
+- Before enabling patient use, require the institution owner and technical operator to sign off on role training, data/backup handling, manual fallback, deployment settings, recovery ownership and rollback criteria. A passing rehearsal is not approval.
 
 ## Acceptance checklist
 - Verify slot conflicts, cancellation, queue pause/full rollback and duplicate arrivals.

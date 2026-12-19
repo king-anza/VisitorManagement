@@ -1,7 +1,8 @@
 ﻿import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { InstitutionType, PublicTheme, RetentionPreview } from '../../core/models';
+import { Employee, QueueService, InstitutionType, PublicTheme, RetentionPreview } from '../../core/models';
 import { Operations } from '../../core/operations';
+import { QueueApi } from '../../core/queue';
 import { Session } from '../../core/session';
 
 @Component({selector:'app-settings',standalone:true,imports:[ReactiveFormsModule],templateUrl:'./settings.html',styleUrl:'./settings.css'})
@@ -9,6 +10,8 @@ export class Settings implements OnInit {
   private readonly api=inject(Operations);
   private readonly fb=inject(FormBuilder);
   private readonly session=inject(Session);
+  private readonly queueApi=inject(QueueApi);
+  readonly hosts=signal<Employee[]>([]);readonly services=signal<QueueService[]>([]);
   readonly retention=signal<RetentionPreview|null>(null);
   readonly error=signal('');
   readonly message=signal('');
@@ -17,6 +20,7 @@ export class Settings implements OnInit {
     institutionType:this.fb.nonNullable.control<InstitutionType>('corporate',Validators.required),
     visitorsEnabled:[true],appointmentsEnabled:[true],queueEnabled:[true],publicBookingEnabled:[false],
     brandMark:['w.',[Validators.required,Validators.maxLength(8)]],welcomeText:['',Validators.maxLength(250)],publicTheme:this.fb.nonNullable.control<PublicTheme>('classic'),
+    kioskWalkInHostId:[''],kioskWalkInQueueId:[''],kioskAppointmentQueueId:[''],
     closureDates:[''],appointmentTimeZone:['Africa/Johannesburg',Validators.required],
     organisationName:['',Validators.required],siteName:['',Validators.required],
     privacyNotice:['',Validators.required],biometricNotice:['',Validators.required],
@@ -31,10 +35,11 @@ export class Settings implements OnInit {
   async ngOnInit():Promise<void>{await this.load();}
   async load():Promise<void>{
     try{
-      const [s,r]=await Promise.all([this.api.settings(),this.api.retention()]);
+      const [s,r,hosts,services]=await Promise.all([this.api.settings(),this.api.retention(),this.api.employees().catch(()=>[]),this.queueApi.services().catch(()=>[])]);
+      this.hosts.set(hosts.filter(h=>h.active));this.services.set(services.filter(q=>q.active));
       const required=new Set(s.requiredFields);
       this.form.reset({
-        institutionType:s.institutionType||'corporate',visitorsEnabled:s.visitorsEnabled!==false,appointmentsEnabled:s.appointmentsEnabled!==false,queueEnabled:s.queueEnabled!==false,publicBookingEnabled:s.publicBookingEnabled===true,brandMark:s.brandMark||'w.',welcomeText:s.welcomeText||'',publicTheme:s.publicTheme||'classic',closureDates:(s.closureDates||[]).join('\n'),appointmentTimeZone:s.appointmentTimeZone||'Africa/Johannesburg',organisationName:s.organisationName,siteName:s.siteName,privacyNotice:s.privacyNotice,
+        institutionType:s.institutionType||'corporate',kioskWalkInHostId:s.kioskWalkInHostId||'',kioskWalkInQueueId:s.kioskWalkInQueueId||'',kioskAppointmentQueueId:s.kioskAppointmentQueueId||'',visitorsEnabled:s.visitorsEnabled!==false,appointmentsEnabled:s.appointmentsEnabled!==false,queueEnabled:s.queueEnabled!==false,publicBookingEnabled:s.publicBookingEnabled===true,brandMark:s.brandMark||'w.',welcomeText:s.welcomeText||'',publicTheme:s.publicTheme||'classic',closureDates:(s.closureDates||[]).join('\n'),appointmentTimeZone:s.appointmentTimeZone||'Africa/Johannesburg',organisationName:s.organisationName,siteName:s.siteName,privacyNotice:s.privacyNotice,
         biometricNotice:s.biometricNotice||'Biometric verification is optional. You may choose manual assistance instead.',
         categories:s.categories.join('\n'),company:required.has('company'),email:required.has('email'),
         phone:required.has('phone'),destination:required.has('destination'),
@@ -51,7 +56,7 @@ export class Settings implements OnInit {
       const v=this.form.getRawValue();
       const fields=['company','email','phone','destination','expectedDeparture','vehicle'].filter(k=>v[k as keyof typeof v]===true);
       const saved=await this.api.saveSettings({
-        institutionType:v.institutionType,visitorsEnabled:v.visitorsEnabled,appointmentsEnabled:v.appointmentsEnabled,queueEnabled:v.queueEnabled,publicBookingEnabled:v.publicBookingEnabled,brandMark:v.brandMark,welcomeText:v.welcomeText,publicTheme:v.publicTheme,appointmentTimeZone:v.appointmentTimeZone,closureDates:v.closureDates.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),organisationName:v.organisationName,siteName:v.siteName,privacyNotice:v.privacyNotice,
+        institutionType:v.institutionType,kioskWalkInHostId:v.kioskWalkInHostId,kioskWalkInQueueId:v.kioskWalkInQueueId,kioskAppointmentQueueId:v.kioskAppointmentQueueId,visitorsEnabled:v.visitorsEnabled,appointmentsEnabled:v.appointmentsEnabled,queueEnabled:v.queueEnabled,publicBookingEnabled:v.publicBookingEnabled,brandMark:v.brandMark,welcomeText:v.welcomeText,publicTheme:v.publicTheme,appointmentTimeZone:v.appointmentTimeZone,closureDates:v.closureDates.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),organisationName:v.organisationName,siteName:v.siteName,privacyNotice:v.privacyNotice,
         biometricNotice:v.biometricNotice,categories:v.categories.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),
         requiredFields:fields,capacityLimit:v.capacityLimit,retentionDays:v.retentionDays,queueRetentionDays:v.queueRetentionDays,kioskTimeoutSeconds:v.kioskTimeoutSeconds
       });
