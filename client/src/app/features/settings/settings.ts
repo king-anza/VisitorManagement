@@ -19,6 +19,7 @@ export class Settings implements OnInit {
   readonly form=this.fb.nonNullable.group({
     institutionType:this.fb.nonNullable.control<InstitutionType>('corporate',Validators.required),
     visitorsEnabled:[true],appointmentsEnabled:[true],queueEnabled:[true],publicBookingEnabled:[false],
+    publicLogo:[''],publicDeskLabel:['Reception'],
     brandMark:['w.',[Validators.required,Validators.maxLength(8)]],welcomeText:['',Validators.maxLength(250)],publicTheme:this.fb.nonNullable.control<PublicTheme>('classic'),
     kioskWalkInHostId:[''],kioskWalkInQueueId:[''],kioskAppointmentQueueId:[''],
     closureDates:[''],appointmentTimeZone:['Africa/Johannesburg',Validators.required],
@@ -39,7 +40,7 @@ export class Settings implements OnInit {
       this.hosts.set(hosts.filter(h=>h.active));this.services.set(services.filter(q=>q.active));
       const required=new Set(s.requiredFields);
       this.form.reset({
-        institutionType:s.institutionType||'corporate',kioskWalkInHostId:s.kioskWalkInHostId||'',kioskWalkInQueueId:s.kioskWalkInQueueId||'',kioskAppointmentQueueId:s.kioskAppointmentQueueId||'',visitorsEnabled:s.visitorsEnabled!==false,appointmentsEnabled:s.appointmentsEnabled!==false,queueEnabled:s.queueEnabled!==false,publicBookingEnabled:s.publicBookingEnabled===true,brandMark:s.brandMark||'w.',welcomeText:s.welcomeText||'',publicTheme:s.publicTheme||'classic',closureDates:(s.closureDates||[]).join('\n'),appointmentTimeZone:s.appointmentTimeZone||'Africa/Johannesburg',organisationName:s.organisationName,siteName:s.siteName,privacyNotice:s.privacyNotice,
+        institutionType:s.institutionType||'corporate',kioskWalkInHostId:s.kioskWalkInHostId||'',kioskWalkInQueueId:s.kioskWalkInQueueId||'',kioskAppointmentQueueId:s.kioskAppointmentQueueId||'',visitorsEnabled:s.visitorsEnabled!==false,appointmentsEnabled:s.appointmentsEnabled!==false,queueEnabled:s.queueEnabled!==false,publicBookingEnabled:s.publicBookingEnabled===true,publicLogo:s.publicLogo||'',publicDeskLabel:s.publicDeskLabel||'Reception',brandMark:s.brandMark||'w.',welcomeText:s.welcomeText||'',publicTheme:s.publicTheme||'classic',closureDates:(s.closureDates||[]).join('\n'),appointmentTimeZone:s.appointmentTimeZone||'Africa/Johannesburg',organisationName:s.organisationName,siteName:s.siteName,privacyNotice:s.privacyNotice,
         biometricNotice:s.biometricNotice||'Biometric verification is optional. You may choose manual assistance instead.',
         categories:s.categories.join('\n'),company:required.has('company'),email:required.has('email'),
         phone:required.has('phone'),destination:required.has('destination'),
@@ -49,6 +50,17 @@ export class Settings implements OnInit {
       this.retention.set(r);
     }catch(e){this.fail(e);}
   }
+  readLogo(event:Event):void{
+    const input=event.target as HTMLInputElement,file=input.files?.[0];
+    if(!file)return;
+    input.value='';
+    if(file.type!=='image/png'||file.size>16384){this.error.set('Choose a PNG logo no larger than 16 KB.');return;}
+    this.error.set('');
+    const reader=new FileReader();
+    reader.onload=()=>{if(typeof reader.result==='string')this.form.controls.publicLogo.setValue(reader.result);};
+    reader.onerror=()=>this.error.set('Unable to read the logo file.');
+    reader.readAsDataURL(file);
+  }
   async save():Promise<void>{
     if(this.form.invalid){this.form.markAllAsTouched();return;}
     this.busy.set(true);this.error.set('');
@@ -56,7 +68,7 @@ export class Settings implements OnInit {
       const v=this.form.getRawValue();
       const fields=['company','email','phone','destination','expectedDeparture','vehicle'].filter(k=>v[k as keyof typeof v]===true);
       const saved=await this.api.saveSettings({
-        institutionType:v.institutionType,kioskWalkInHostId:v.kioskWalkInHostId,kioskWalkInQueueId:v.kioskWalkInQueueId,kioskAppointmentQueueId:v.kioskAppointmentQueueId,visitorsEnabled:v.visitorsEnabled,appointmentsEnabled:v.appointmentsEnabled,queueEnabled:v.queueEnabled,publicBookingEnabled:v.publicBookingEnabled,brandMark:v.brandMark,welcomeText:v.welcomeText,publicTheme:v.publicTheme,appointmentTimeZone:v.appointmentTimeZone,closureDates:v.closureDates.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),organisationName:v.organisationName,siteName:v.siteName,privacyNotice:v.privacyNotice,
+        institutionType:v.institutionType,kioskWalkInHostId:v.kioskWalkInHostId,kioskWalkInQueueId:v.kioskWalkInQueueId,kioskAppointmentQueueId:v.kioskAppointmentQueueId,visitorsEnabled:v.visitorsEnabled,appointmentsEnabled:v.appointmentsEnabled,queueEnabled:v.queueEnabled,publicBookingEnabled:v.publicBookingEnabled,publicLogo:v.publicLogo,publicDeskLabel:v.publicDeskLabel,brandMark:v.brandMark,welcomeText:v.welcomeText,publicTheme:v.publicTheme,appointmentTimeZone:v.appointmentTimeZone,closureDates:v.closureDates.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),organisationName:v.organisationName,siteName:v.siteName,privacyNotice:v.privacyNotice,
         biometricNotice:v.biometricNotice,categories:v.categories.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),
         requiredFields:fields,capacityLimit:v.capacityLimit,retentionDays:v.retentionDays,queueRetentionDays:v.queueRetentionDays,kioskTimeoutSeconds:v.kioskTimeoutSeconds
       });

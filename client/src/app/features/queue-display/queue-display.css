@@ -5,3 +5,5 @@
 .display.theme-blue{background:#174b86}.display.theme-contrast{background:#000;color:#fff}.theme-contrast article{color:#000;background:#fff}.theme-contrast article b{color:#000}.theme-contrast article.serving{outline-color:#fff}
 
 .announce-toggle{min-height:44px}.announce-toggle:focus-visible{outline:3px solid #fff;outline-offset:4px}.display article{min-width:0;flex-wrap:wrap;overflow-wrap:anywhere}
+
+.public-logo{display:inline-block;vertical-align:middle;object-fit:contain;max-width:100%;height:40px;width:40px;margin-inline-end:.4rem}

@@ -4,6 +4,8 @@ import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {restoreBackup} from './restore.js';
 const verify=process.argv.includes('--verify');
 if(process.argv.slice(2).some(x=>x!=='--verify'))throw new Error('Existing directories cannot be selected.');
 const adminPassword=verify?randomBytes(24).toString('hex'):process.env.DEMO_ADMIN_PASSWORD;
@@ -26,6 +28,7 @@ try{
  child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',DATA_DIR:dir,QUEUE_NOTIFICATION_PROVIDER_URL:'',QUEUE_NOTIFICATION_PROVIDER_API_KEY:'',BIOMETRIC_PROVIDER_URL:'',BIOMETRIC_PROVIDER_API_KEY:''},stdio:['ignore','pipe','pipe'],windowsHide:true});
  base=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Demo server startup timeout')),15000);child.once('error',reject);child.once('exit',code=>reject(new Error('Demo server exited '+code)));child.stdout.on('data',c=>{const line=String(c),match=line.match(/localhost:([0-9]+)/);if(match){clearTimeout(timer);resolve('http://127.0.0.1:'+match[1]);}});});
  const admin=client(),patient=client(),doctor=client();
+ assert.deepEqual(await patient('/api/health'),{status:'ok'});
  await admin('/api/auth/setup','POST',{name:'Demo Reception',username:'demo.admin',password:adminPassword},201);
  const settings=await admin('/api/settings');
  await admin('/api/settings','PUT',{...settings,institutionType:'healthcare',organisationName:'LunaMay Flow - Fictional Medical Centre',siteName:'Demo Reception',privacyNotice:'Fictional proof of concept. Do not enter real patient information.',brandMark:'LM',publicTheme:'blue',publicBookingEnabled:true});
@@ -61,6 +64,18 @@ try{
  assert.equal(receptionDash.stats.walkIns,1);assert.equal(receptionDash.stats.onSite,1);
  assert.equal(receptionDash.journeys.filter(j=>j.appointmentId===appointment.id).length,1);
  assert.equal((await admin('/api/appointments/journey-history?id='+visit.id)).at(-1).action,'visitor.checked_out');
+ if(verify){
+   const backup=await admin('/api/backups','POST',undefined,201);
+   const restoredDir=restoreBackup(path.join(dir,'backups',backup.name),path.join(root,'restore-rehearsal'));
+   const original=new DatabaseSync(path.join(dir,'visitors.sqlite'),{readOnly:true}),restored=new DatabaseSync(path.join(restoredDir,'visitors.sqlite'),{readOnly:true});
+   try{
+     for(const table of ['appointments','visitors','queue_tickets'])assert.equal(restored.prepare('SELECT count(*) count FROM '+table).get().count,original.prepare('SELECT count(*) count FROM '+table).get().count);
+     assert.equal(restored.prepare('SELECT count(*) count FROM sessions').get().count,0);
+     assert.ok(original.prepare('SELECT count(*) count FROM sessions').get().count>0);
+     assert.equal(restored.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+     console.log('Fictional healthcare restore matched records and discarded sessions.');
+   }finally{restored.close();original.close();}
+ }
  await writeFile(path.join(dir,'FICTIONAL-DEMO.txt'),'Fictional demonstration only.\n',{flag:'wx'});
  console.log('Demo journey verified: booking, arrival, walk-in, assessment, consultation, practitioner scope, checkout.');
  if(!verify){console.log('DATA_DIR='+dir);console.log('Accounts: demo.admin and demo.practitioner (use your configured passwords).');console.log('Expected booking reference: '+expected.reference);}

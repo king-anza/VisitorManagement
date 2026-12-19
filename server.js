@@ -17,7 +17,7 @@ const notificationProvider=createQueueNotificationProvider();
 const biometricVerifications=new Map();
 const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
 const appointmentZones=Object.freeze({'Africa/Johannesburg':120,'Africa/Lagos':60,'Africa/Nairobi':180,'Indian/Mauritius':240,'UTC':0});
-const defaultSettings = { institutionType: 'corporate', appointmentTimeZone:'Africa/Johannesburg',kioskWalkInHostId:'',kioskWalkInQueueId:'',kioskAppointmentQueueId:'', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], publicBookingEnabled:false, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
+const defaultSettings = { institutionType: 'corporate', appointmentTimeZone:'Africa/Johannesburg',publicLogo:'',publicDeskLabel:'Reception',kioskWalkInHostId:'',kioskWalkInQueueId:'',kioskAppointmentQueueId:'', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], publicBookingEnabled:false, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
 const publicSettings = value => ({ institutionType: value.institutionType, appointmentTimeZone:value.appointmentTimeZone, appointmentUtcOffsetMinutes:appointmentZones[value.appointmentTimeZone], visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, publicBookingEnabled:value.publicBookingEnabled, brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -233,14 +233,25 @@ function queryVisitors(params, user) {
   return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', args, order: sorts[sort] };
 }
 function pageNumber(params) { const page = Number(params.get('page') || 1); if (!Number.isSafeInteger(page) || page < 1 || page > 1000000) fail(400, 'Invalid page.'); return page; }
-function queueService(input) {
+function queueService(input,previous) {
   const prefix = text(input, 'prefix', true, 6).toUpperCase();
   if (!/^[A-Z0-9]{1,6}$/.test(prefix)) fail(400, 'Queue prefix must contain 1Ã¢â‚¬â€œ6 letters or numbers.');
   if (!Number.isInteger(input.estimatedMinutes) || input.estimatedMinutes < 1 || input.estimatedMinutes > 480) fail(400, 'Estimated service time must be 1Ã¢â‚¬â€œ480 minutes.');
   if (typeof input.active !== 'boolean' || typeof input.priorityEnabled !== 'boolean') fail(400, 'Invalid queue service options.');
   const acceptingTickets=input.acceptingTickets===undefined?true:input.acceptingTickets;if(typeof acceptingTickets!=='boolean')fail(400,'Invalid queue availability.');
   const maxWaiting=input.maxWaiting===undefined?100:input.maxWaiting,slaMinutes=input.slaMinutes===undefined?30:input.slaMinutes;if(!Number.isInteger(maxWaiting)||maxWaiting<1||maxWaiting>10000)fail(400,'Maximum waiting capacity must be 1â€“10,000.');if(!Number.isInteger(slaMinutes)||slaMinutes<1||slaMinutes>1440)fail(400,'Service level threshold must be 1â€“1,440 minutes.');
-  return { name: text(input, 'name', true), description: text(input, 'description', false, 500), prefix, active: Number(input.active), acceptingTickets:Number(acceptingTickets), pausedReason:acceptingTickets?'':text(input,'pausedReason',false,300), maxWaiting, slaMinutes, estimatedMinutes: input.estimatedMinutes, priorityEnabled: Number(input.priorityEnabled) };
+  const opensAt=input.opensAt===undefined?previous?.opensAt||'':text(input,'opensAt');
+  const closesAt=input.closesAt===undefined?previous?.closesAt||'':text(input,'closesAt');
+  if((opensAt||closesAt)&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(opensAt)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(closesAt)||opensAt===closesAt))fail(400,'Enter distinct opening and closing times, or clear both.');
+  return { name: text(input, 'name', true), description: text(input, 'description', false, 500), prefix, active: Number(input.active), acceptingTickets:Number(acceptingTickets), pausedReason:acceptingTickets?'':text(input,'pausedReason',false,300), maxWaiting, slaMinutes, estimatedMinutes: input.estimatedMinutes, priorityEnabled: Number(input.priorityEnabled),opensAt,closesAt };
+}
+function intakeOpen(service){if(!service.opensAt||!service.closesAt)return true;const time=new Date(Date.now()+appointmentOffset()*60000).toISOString().slice(11,16);return service.opensAt<service.closesAt?time>=service.opensAt&&time<service.closesAt:time>=service.opensAt||time<service.closesAt;}
+function pngLogo(value){
+  if(value==='')return '';
+  if(typeof value!=='string'||value.length>22000||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value))fail(400,'Use a PNG logo no larger than 16 KB.');
+  const bytes=Buffer.from(value.slice(22),'base64');
+  if(bytes.length>16384||bytes.length<45||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||bytes.toString('ascii',12,16)!=='IHDR'||bytes.toString('ascii',bytes.length-8,bytes.length-4)!=='IEND'||[bytes.readUInt32BE(16),bytes.readUInt32BE(20)].some(n=>n<1||n>512))fail(400,'Use a valid PNG logo up to 512×512 pixels.');
+  return value;
 }
 function identity(value) { const normalized = String(value || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase(); return normalized ? { hash: createHash('sha256').update(normalized).digest('hex'), last4: normalized.slice(-4) } : { hash: null, last4: '' }; }
 function healthcareTicketReceipt(ticket){return {id:ticket.id,ticketNumber:ticket.ticketNumber,status:ticket.status,estimatedWaitMinutes:ticket.estimatedWaitMinutes,trackingToken:ticket.trackingToken};}
@@ -260,6 +271,7 @@ function createQueueTicket(input, actor = null, source = 'kiosk', linkedVisitId 
   const requestKey = text(input, 'requestKey', true); if (!/^[a-f0-9-]{36}$/.test(requestKey)) fail(400, 'Invalid queue request key.');
   const trackingToken=text(input,'trackingToken')||randomUUID();if(!/^[a-f0-9-]{36}$/.test(trackingToken))fail(400,'Invalid tracking token.');const trackingTokenHash=createHash('sha256').update(trackingToken).digest('hex');
   const existing = get('SELECT * FROM queue_tickets WHERE requestKey=?', requestKey); if (existing) {if(existing.trackingTokenHash!==trackingTokenHash)fail(409,'This queue request was already completed.');return {...publicTicket(existing),trackingToken};}
+  if(!intakeOpen(service))fail(409,'The queue is outside intake hours. Ask reception for assistance.');
   if (['camera', 'biometric'].includes(method) && input.biometricConsent !== true) fail(400, 'Explicit biometric consent is required.');
   const identification = identity(input.identification);
   if(method==='biometric'){const token=text(input,'biometricToken',true),verification=biometricVerifications.get(token);if(!verification||verification.expiresAt<Date.now()||verification.identificationHash!==identification.hash)fail(400,'Biometric verification has expired or is invalid.');biometricVerifications.delete(token);}
@@ -372,7 +384,7 @@ const server = http.createServer(async (req, res) => {
       fail(404,'Not found.');
     }
     if (route === '/api/kiosk/config' && req.method === 'GET') {
-      const configuration = settings(); return json(res, 200, { institutionType:configuration.institutionType, brandMark:configuration.brandMark, welcomeText:configuration.welcomeText, publicTheme:configuration.publicTheme, organisationName: configuration.organisationName, siteName: configuration.siteName, privacyNotice: configuration.privacyNotice, biometricNotice: configuration.biometricNotice, biometricAvailable:configuration.institutionType!=='healthcare'&&biometricProvider.configured, notificationAvailable:notificationProvider.configured, kioskTimeoutSeconds:configuration.kioskTimeoutSeconds, kioskWalkInQueueId:configuration.kioskWalkInQueueId,kioskAppointmentQueueId:configuration.kioskAppointmentQueueId, services: all("SELECT s.id,s.name,s.description,s.estimatedMinutes,s.priorityEnabled,s.acceptingTickets,s.pausedReason,s.maxWaiting,(SELECT COUNT(*) FROM queue_tickets q WHERE q.serviceId=s.id AND q.status='waiting') waiting FROM queue_services s WHERE s.active=1 ORDER BY s.name COLLATE NOCASE") });
+      const configuration = settings(); return json(res, 200, { institutionType:configuration.institutionType, brandMark:configuration.brandMark, welcomeText:configuration.welcomeText, publicTheme:configuration.publicTheme, publicLogo:configuration.publicLogo, publicDeskLabel:configuration.publicDeskLabel, organisationName: configuration.organisationName, siteName: configuration.siteName, privacyNotice: configuration.privacyNotice, biometricNotice: configuration.biometricNotice, biometricAvailable:configuration.institutionType!=='healthcare'&&biometricProvider.configured, notificationAvailable:notificationProvider.configured, kioskTimeoutSeconds:configuration.kioskTimeoutSeconds, kioskWalkInQueueId:configuration.kioskWalkInQueueId,kioskAppointmentQueueId:configuration.kioskAppointmentQueueId, services: all("SELECT s.id,s.name,s.description,s.estimatedMinutes,s.priorityEnabled,s.acceptingTickets,s.pausedReason,s.maxWaiting,s.opensAt,s.closesAt,(SELECT COUNT(*) FROM queue_tickets q WHERE q.serviceId=s.id AND q.status='waiting') waiting FROM queue_services s WHERE s.active=1 ORDER BY s.name COLLATE NOCASE").map(service=>intakeOpen(service)?service:{...service,acceptingTickets:0,pausedReason:service.acceptingTickets?'Outside intake hours':service.pausedReason}) });
     }
     if(route==='/api/kiosk/appointments/arrive'&&req.method==='POST'){
       if(settings().institutionType!=='healthcare')fail(403,'Healthcare check-in is not enabled.');
@@ -386,7 +398,8 @@ const server = http.createServer(async (req, res) => {
       const appointment=get('SELECT * FROM appointments WHERE id=?',reference),digits=String(appointment?.phone||'').replace(/\D/g,'');
       if(!appointment||digits.length<4||digits.slice(-4)!==phoneLast4)fail(404,'Appointment could not be verified. Ask reception for assistance.');
       if(appointment.status!=='expected')fail(409,'This appointment is not available for check-in. Ask reception for assistance.');
-      if(appointment.slotManaged){const difference=Date.now()-Date.parse(appointment.scheduledFor);if(difference < -60*60000||difference >120*60000)fail(409,'Check-in is available from 60 minutes before until 120 minutes after the appointment. Ask reception for assistance.');}
+      const difference=Date.now()-Date.parse(appointment.scheduledFor);
+      if(!Number.isFinite(difference)||difference < -60*60000||difference >120*60000)fail(409,'Check-in is available from 60 minutes before until 120 minutes after the appointment. Ask reception for assistance.');
       requireModule('queueEnabled');
       const visitorId=randomUUID(),arrivedAt=now();let ticket;
       transaction(()=>{
@@ -438,7 +451,8 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/kiosk/display' && req.method === 'GET') {
       const rows=all("SELECT q.ticketNumber,q.status,q.desk,s.name AS service FROM queue_tickets q JOIN queue_services s ON s.id=q.serviceId WHERE q.status IN ('called','serving') AND q.checkedInAt>=? ORDER BY COALESCE(q.calledAt,q.checkedInAt) DESC LIMIT 20",new Date(Date.now()-86400000).toISOString());
       // Staff-entered desk text may contain patient names; publish only neutral room markers.
-      return json(res,200,settings().institutionType==='healthcare'?rows.map(({service,...row})=>({...row,desk:/^(?:Desk|Room|Counter) (?:[A-Z][0-9]{0,2}|[0-9]{1,3})$/i.test(row.desk)?row.desk:'Reception',service:''})):rows);
+      const configuration=settings();
+      return json(res,200,configuration.institutionType==='healthcare'?rows.map(({service,...row})=>({...row,desk:/^(?:Desk|Room|Counter) (?:[A-Z][0-9]{0,2}|[0-9]{1,3})$/i.test(row.desk)?row.desk:configuration.publicDeskLabel,service:''})):rows);
     }
     const trackingMatch=route.match(/^\/api\/kiosk\/tickets\/([a-f0-9-]{36})\/status$/);
     if(trackingMatch&&['GET','POST'].includes(req.method)){
@@ -531,7 +545,10 @@ const server = http.createServer(async (req, res) => {
       if(!!kioskWalkInHostId!==!!kioskWalkInQueueId)fail(400,'Choose both the kiosk walk-in host and queue, or clear both.');
       if(kioskWalkInHostId&&!get('SELECT id FROM employees WHERE id=? AND active=1',kioskWalkInHostId))fail(400,'Choose an active kiosk walk-in host.');
       for(const serviceId of [kioskWalkInQueueId,kioskAppointmentQueueId])if(serviceId&&!get('SELECT id FROM queue_services WHERE id=? AND active=1',serviceId))fail(400,'Choose an active kiosk queue.');
-      const next = { institutionType, appointmentTimeZone, kioskWalkInHostId,kioskWalkInQueueId,kioskAppointmentQueueId,...modules, brandMark,welcomeText,publicTheme,closureDates,publicBookingEnabled, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
+      const publicLogo=input.publicLogo===undefined?current.publicLogo:pngLogo(input.publicLogo);
+      const publicDeskLabel=input.publicDeskLabel===undefined?current.publicDeskLabel:input.publicDeskLabel;
+      if(!['Reception','Welcome desk','Service desk'].includes(publicDeskLabel))fail(400,'Choose a neutral public desk label.');
+      const next = { institutionType, appointmentTimeZone, publicLogo, publicDeskLabel, kioskWalkInHostId,kioskWalkInQueueId,kioskAppointmentQueueId,...modules, brandMark,welcomeText,publicTheme,closureDates,publicBookingEnabled, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
       return json(res, 200, {...next,appointmentUtcOffsetMinutes:appointmentZones[appointmentTimeZone]});
@@ -539,7 +556,7 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/retention/preview' && req.method === 'GET') {
       allow(user, ['admin']); const configuration = settings(), cutoff = new Date(Date.now() - configuration.retentionDays * 86400000).toISOString();
       const queueCutoff=new Date(Date.now()-configuration.queueRetentionDays*86400000).toISOString();
-      return json(res, 200, { retentionDays: configuration.retentionDays, queueRetentionDays:configuration.queueRetentionDays, cutoff, queueCutoff, visits: get('SELECT COUNT(*) AS count FROM visitors WHERE checkedOut IS NOT NULL AND checkedOut<? AND anonymizedAt IS NULL', cutoff).count, queueTickets:get("SELECT COUNT(*) count FROM queue_tickets WHERE completedAt IS NOT NULL AND completedAt<? AND anonymizedAt IS NULL",queueCutoff).count });
+      return json(res, 200, { retentionDays: configuration.retentionDays, queueRetentionDays:configuration.queueRetentionDays, cutoff, queueCutoff, appointmentReviewCount:get("SELECT COUNT(*) count FROM appointments WHERE category='Patient' AND status IN ('cancelled','no_show','arrived') AND scheduledFor<?",cutoff).count, visits: get('SELECT COUNT(*) AS count FROM visitors WHERE checkedOut IS NOT NULL AND checkedOut<? AND anonymizedAt IS NULL', cutoff).count, queueTickets:get("SELECT COUNT(*) count FROM queue_tickets WHERE completedAt IS NOT NULL AND completedAt<? AND anonymizedAt IS NULL",queueCutoff).count });
     }
     if (route === '/api/retention/run' && req.method === 'POST') {
       allow(user, ['admin']); const input = await body(req); if (input.confirm !== true) fail(400, 'Explicit confirmation is required.');
@@ -548,15 +565,15 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/queue/services' && req.method === 'GET') { allow(user, queueOperators); return json(res, 200, all('SELECT * FROM queue_services ORDER BY active DESC,name COLLATE NOCASE')); }
     if (route === '/api/queue/services' && req.method === 'POST') {
       allow(user, ['admin']); const record = queueService(await body(req)), id = randomUUID(), at = now();
-      transaction(() => { run('INSERT INTO queue_services(id,name,description,prefix,active,acceptingTickets,pausedReason,maxWaiting,slaMinutes,estimatedMinutes,priorityEnabled,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, ...Object.values(record), at, at); audit(user, 'queue.service_created', id); });
+      transaction(() => { run('INSERT INTO queue_services(id,name,description,prefix,active,acceptingTickets,pausedReason,maxWaiting,slaMinutes,estimatedMinutes,priorityEnabled,opensAt,closesAt,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, ...Object.values(record), at, at); audit(user, 'queue.service_created', id); });
       return json(res, 201, get('SELECT * FROM queue_services WHERE id=?', id));
     }
     const availabilityMatch=route.match(/^\/api\/queue\/services\/([a-f0-9-]+)\/availability$/);
     if(availabilityMatch&&req.method==='POST'){allow(user,queueOperators);const input=await body(req),service=get('SELECT * FROM queue_services WHERE id=?',availabilityMatch[1]);if(!service)fail(404,'Queue service not found.');version(input,service);if(typeof input.acceptingTickets!=='boolean')fail(400,'Invalid queue availability.');const reason=input.acceptingTickets?'':text(input,'reason',true,300),at=now();transaction(()=>{run('UPDATE queue_services SET acceptingTickets=?,pausedReason=?,version=version+1,updatedAt=? WHERE id=?',Number(input.acceptingTickets),reason,at,service.id);audit(user,input.acceptingTickets?'queue.service_resumed':'queue.service_paused',service.id,{reason});});return json(res,200,get('SELECT * FROM queue_services WHERE id=?',service.id));}
     const queueServiceMatch = route.match(/^\/api\/queue\/services\/([a-f0-9-]+)$/);
     if (queueServiceMatch && req.method === 'PUT') {
-      allow(user, ['admin']); const input = await body(req), previous = get('SELECT * FROM queue_services WHERE id=?', queueServiceMatch[1]); if (!previous) fail(404, 'Queue service not found.'); version(input, previous); const record = queueService(input);
-      transaction(() => { run('UPDATE queue_services SET name=?,description=?,prefix=?,active=?,acceptingTickets=?,pausedReason=?,maxWaiting=?,slaMinutes=?,estimatedMinutes=?,priorityEnabled=?,version=version+1,updatedAt=? WHERE id=?', ...Object.values(record), now(), previous.id); audit(user, 'queue.service_updated', previous.id); });
+      allow(user, ['admin']); const input = await body(req), previous = get('SELECT * FROM queue_services WHERE id=?', queueServiceMatch[1]); if (!previous) fail(404, 'Queue service not found.'); version(input, previous); const record = queueService(input,previous);
+      transaction(() => { run('UPDATE queue_services SET name=?,description=?,prefix=?,active=?,acceptingTickets=?,pausedReason=?,maxWaiting=?,slaMinutes=?,estimatedMinutes=?,priorityEnabled=?,opensAt=?,closesAt=?,version=version+1,updatedAt=? WHERE id=?', ...Object.values(record), now(), previous.id); audit(user, 'queue.service_updated', previous.id); });
       return json(res, 200, get('SELECT * FROM queue_services WHERE id=?', previous.id));
     }
     if (route === '/api/queue/tickets' && req.method === 'GET') {
@@ -573,7 +590,7 @@ const server = http.createServer(async (req, res) => {
     const queueTicketMatch = route.match(/^\/api\/queue\/tickets\/([a-f0-9-]+)\/(start|complete|cancel|no-show|recall|transfer)$/);
     if (queueTicketMatch && req.method === 'POST') {
       allow(user, queueOperators); const input = await body(req), ticket = get('SELECT * FROM queue_tickets WHERE id=?', queueTicketMatch[1]); if (!ticket) fail(404, 'Queue ticket not found.'); version(input, ticket); const action = queueTicketMatch[2], at = now(); let status=ticket.status, serviceId=ticket.serviceId, desk=ticket.desk;
-      if (action==='start' && ticket.status==='called') status='serving'; else if (action==='complete' && ticket.status==='serving') status='completed'; else if (action==='cancel' && ['waiting','called'].includes(ticket.status)) status='cancelled'; else if (action==='no-show' && ticket.status==='called') status='no_show'; else if (action==='recall' && ticket.status==='called') status='called'; else if (action==='transfer' && ['called','serving'].includes(ticket.status)) { const target=get('SELECT * FROM queue_services WHERE id=? AND active=1 AND acceptingTickets=1',text(input,'serviceId',true));if(!target||target.id===ticket.serviceId)fail(400,'Select an available destination service.');if(get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting'",target.id).count>=target.maxWaiting)fail(409,'Destination queue is full.');serviceId=target.id;status='waiting';desk=''; } else fail(409, 'That queue transition is not allowed.');
+      if (action==='start' && ticket.status==='called') status='serving'; else if (action==='complete' && ticket.status==='serving') status='completed'; else if (action==='cancel' && ['waiting','called'].includes(ticket.status)) status='cancelled'; else if (action==='no-show' && ticket.status==='called') status='no_show'; else if (action==='recall' && ticket.status==='called') status='called'; else if (action==='transfer' && ['called','serving'].includes(ticket.status)) { const target=get('SELECT * FROM queue_services WHERE id=? AND active=1 AND acceptingTickets=1',text(input,'serviceId',true));if(!target||target.id===ticket.serviceId||!intakeOpen(target))fail(400,'Select an available destination service.');if(get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting'",target.id).count>=target.maxWaiting)fail(409,'Destination queue is full.');serviceId=target.id;status='waiting';desk=''; } else fail(409, 'That queue transition is not allowed.');
       transaction(() => { run('UPDATE queue_tickets SET serviceId=?,status=?,desk=?,calledAt=?,serviceStartedAt=?,completedAt=?,assignedUserId=?,version=version+1 WHERE id=?', serviceId,status,desk,status==='waiting'?null:ticket.calledAt,status==='serving'?(ticket.serviceStartedAt||at):ticket.serviceStartedAt,['completed','cancelled','no_show'].includes(status)?at:ticket.completedAt,status==='waiting'?null:user.id,ticket.id);if(action==='recall')queueNotification(ticket,'recalled',`Ticket ${ticket.ticketNumber}, please proceed to ${desk}.`);if(action==='cancel')queueNotification(ticket,'cancelled',`Ticket ${ticket.ticketNumber} was cancelled.`);if(action==='no-show')queueNotification(ticket,'no_show',`Ticket ${ticket.ticketNumber} was closed as no-show. Ask reception if you still need help.`);if(action==='transfer'){const destination=get('SELECT name FROM queue_services WHERE id=?',serviceId);queueNotification(ticket,'transferred',`Ticket ${ticket.ticketNumber} was transferred to ${destination.name}.`);} run('INSERT INTO queue_events(ticketId,at,actorId,actorName,action,details) VALUES(?,?,?,?,?,?)',ticket.id,at,user.id,user.name,`queue.${action}`,JSON.stringify({from:ticket.status,to:status,serviceId})); audit(user,`queue.${action}`,ticket.id,{from:ticket.status,to:status}); });
       void processQueueNotifications();return json(res,200,publicTicket(get('SELECT q.*,s.name AS serviceName FROM queue_tickets q JOIN queue_services s ON s.id=q.serviceId WHERE q.id=?',ticket.id)));
     }
@@ -624,7 +641,7 @@ const server = http.createServer(async (req, res) => {
       allow(user,['admin','receptionist','host']);
       if(settings().institutionType!=='healthcare')fail(403,'Healthcare demo only.');
       const practitioner=user.role==='host';
-      if(practitioner&&!user.employeeId)fail(403,'An assigned employee is required.');
+      if(practitioner&&!get('SELECT id FROM employees WHERE id=? AND active=1 AND bookable=1',user.employeeId||''))fail(403,'An active bookable practitioner is required.');
       const date=url.searchParams.get('date')||localDate(now());
       if(!validLocalDate(date))fail(400,'Invalid dashboard date.');
       const from=localTime(date,0),to=localTime(date,1440);
@@ -644,6 +661,7 @@ const server = http.createServer(async (req, res) => {
     }
     if(route==='/api/appointments/journey-history'&&req.method==='GET'){
       allow(user,['admin','receptionist','host']);if(settings().institutionType!=='healthcare')fail(403,'Healthcare demo only.');
+      if(user.role==='host'&&!get('SELECT id FROM employees WHERE id=? AND active=1 AND bookable=1',user.employeeId||''))fail(403,'An active bookable practitioner is required.');
       const visit=get("SELECT id,hostId,checkedIn,checkedOut FROM visitors WHERE id=? AND category='Patient'",url.searchParams.get('id')||'');
       if(!visit||(user.role==='host'&&(!user.employeeId||visit.hostId!==user.employeeId)))fail(404,'Patient journey not found.');
       const events=all("SELECT e.at,e.action,e.details FROM queue_events e JOIN queue_tickets q ON q.id=e.ticketId WHERE q.visitorId=? ORDER BY e.at",visit.id).map(e=>{const data=JSON.parse(e.details||'{}');return {at:e.at,action:e.action,service: data.serviceId?get('SELECT name FROM queue_services WHERE id=?',data.serviceId)?.name||'':'',from:data.from||'',to:data.to||''};});
@@ -671,7 +689,7 @@ const server = http.createServer(async (req, res) => {
         else if(action==='recall'&&status==='called'&&ticket.assignedUserId===user.id)status='called';
         else if(action==='transfer'&&['called','serving'].includes(ticket.status)&&ticket.assignedUserId===user.id){
           const target=get('SELECT * FROM queue_services WHERE id=? AND active=1 AND acceptingTickets=1',text(input,'serviceId',true));
-          if(!target||target.id===ticket.serviceId||!JSON.parse(provider.appointmentServices).includes(target.name))fail(403,'Choose another assigned and available service.');
+          if(!target||target.id===ticket.serviceId||!intakeOpen(target)||!JSON.parse(provider.appointmentServices).includes(target.name))fail(403,'Choose another assigned and available service.');
           if(get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting'",target.id).count>=target.maxWaiting)fail(409,'Destination queue is full.');
           status='waiting';targetServiceId=target.id;
         }else fail(409,'That practitioner transition is not allowed.');

@@ -490,8 +490,11 @@ test('public branding is validated and persists in session and kiosk configurati
  assert.equal(defaults.publicTheme,'classic');assert.equal(defaults.brandMark,'w.');
  assert.equal((await admin.send('/api/settings','PUT',{...defaults,publicTheme:'invalid'})).status,400);
  assert.equal((await admin.send('/api/settings','PUT',{...defaults,brandMark:'123456789'})).status,400);
- const saved=await admin.send('/api/settings','PUT',{...defaults,brandMark:'LM',publicTheme:'blue',welcomeText:'Welcome to our demo centre.'});assert.equal(saved.status,200,JSON.stringify(saved.data));
- const anon=f.client();const config=(await anon.send('/api/kiosk/config')).data;assert.equal(config.brandMark,'LM');assert.equal(config.publicTheme,'blue');assert.equal(config.welcomeText,'Welcome to our demo centre.');
+ const logo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lL8AAAAASUVORK5CYII=';
+ assert.equal((await admin.send('/api/settings','PUT',{...defaults,publicLogo:'data:image/svg+xml;base64,PHN2Zz4='})).status,400);
+ assert.equal((await admin.send('/api/settings','PUT',{...defaults,publicLogo:'data:image/png;base64,SGVsbG8='})).status,400);
+ const saved=await admin.send('/api/settings','PUT',{...defaults,brandMark:'LM',publicTheme:'blue',publicLogo:logo,publicDeskLabel:'Welcome desk',welcomeText:'Welcome to our demo centre.'});assert.equal(saved.status,200,JSON.stringify(saved.data));
+ const anon=f.client();const config=(await anon.send('/api/kiosk/config')).data;assert.equal(config.brandMark,'LM');assert.equal(config.publicLogo,logo);assert.equal(config.publicDeskLabel,'Welcome desk');assert.equal(config.publicTheme,'blue');assert.equal(config.welcomeText,'Welcome to our demo centre.');
  const session=(await anon.send('/api/auth/session')).data.settings;assert.equal(session.brandMark,'LM');assert.equal(session.publicTheme,'blue');
  const {brandMark,publicTheme,welcomeText,...legacy}=saved.data;const preserved=await admin.send('/api/settings','PUT',legacy);assert.equal(preserved.data.brandMark,'LM');assert.equal(preserved.data.publicTheme,'blue');
  }finally{await f.close();}
@@ -637,6 +640,8 @@ test('healthcare kiosk securely checks an appointment into its queue',async()=>{
   const booking=await admin.send('/api/appointments','POST',{name:'Private Kiosk Patient',phone:'0821234567',hostId:host.id,purpose:'Appointment',category:'Patient',scheduledFor:new Date(Date.now()+30*60000).toISOString()});
   const payload={reference:booking.data.id,phoneLast4:'4567',queueServiceId:service.data.id,requestKey:randomUUID(),trackingToken:randomUUID()};
   assert.equal((await kiosk.send('/api/kiosk/appointments/arrive','POST',{...payload,phoneLast4:'0000'})).status,404);
+  const late=await admin.send('/api/appointments','POST',{name:'Fictional Expired Arrival',phone:'0821234567',hostId:host.id,purpose:'Appointment',category:'Patient',scheduledFor:new Date(Date.now()-3*3600000).toISOString()});assert.equal(late.status,201);
+  assert.equal((await kiosk.send('/api/kiosk/appointments/arrive','POST',{...payload,reference:late.data.id})).status,409);
   const arrived=await kiosk.send('/api/kiosk/appointments/arrive','POST',payload);assert.equal(arrived.status,201);assert.equal(arrived.data.ticketNumber,'RX-001');assert.equal(arrived.data.name,undefined);assert.equal(arrived.data.phone,undefined);assert.ok(arrived.data.trackingToken);
   const tracked=await kiosk.send(`/api/kiosk/tickets/${arrived.data.id}/status?token=${arrived.data.trackingToken}`);assert.equal(tracked.status,200);
   assert.equal((await kiosk.send('/api/kiosk/appointments/arrive','POST',{...payload,requestKey:randomUUID(),trackingToken:randomUUID()})).status,409);
@@ -645,6 +650,24 @@ test('healthcare kiosk securely checks an appointment into its queue',async()=>{
  }finally{await f.close();}
 });
 
+
+test('scheduled queue intake guards administrative changes and public joins',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const kiosk=f.client();
+ const time=minutes=>new Date(Date.now()+minutes*60000).toISOString().slice(11,16);
+ const initial=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...initial,appointmentTimeZone:'UTC'})).status,200);
+ const common={name:'Scheduled reception',prefix:'SR',active:true,estimatedMinutes:10,maxWaiting:5,priorityEnabled:false};
+ assert.equal((await admin.send('/api/queue/services','POST',{...common,opensAt:'22:00'})).status,400);
+ const created=await admin.send('/api/queue/services','POST',{...common,opensAt:time(10),closesAt:time(20)});assert.equal(created.status,201,JSON.stringify(created.data));
+ const payload={name:'Fictional Off-Hours Visit',serviceId:created.data.id,requestKey:randomUUID(),trackingToken:randomUUID()};
+ assert.equal((await kiosk.send('/api/kiosk/config')).data.services.find(q=>q.id===created.data.id).acceptingTickets,0);
+ assert.equal((await kiosk.send('/api/kiosk/tickets','POST',payload)).status,409);
+ const updated=await admin.send('/api/queue/services/'+created.data.id,'PUT',{...common,version:created.data.version,opensAt:time(-10),closesAt:time(10)});assert.equal(updated.status,200);
+ assert.equal((await kiosk.send('/api/kiosk/tickets','POST',payload)).status,201);
+ const preview=await admin.send('/api/retention/preview');assert.equal(preview.data.appointmentReviewCount,0);
+ assert.equal((await kiosk.send('/api/retention/preview')).status,401);
+ }finally{await f.close();}
+});
 
 test('healthcare kiosk routes walk-ins to one linked private ticket and fails closed on mismatched queues',async()=>{
  const f=await fixture();try{
