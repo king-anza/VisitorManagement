@@ -73,6 +73,10 @@ The seed leaves one future booking, a walk-in waiting and a completed patient jo
 
 Disabled by default. Only in an authorised test environment, configure the isolated SMS adapter and a private `APPOINTMENT_VERIFICATION_KEY` (32 random bytes, base64). Never commit the key or provider credentials. Explicit opt-in and a successful 10-minute code challenge are required before an appointment update is queued. Verification codes are not stored in plaintext by the app. Changing the phone removes consent and verification. Future reminders are due 24 hours before the appointment when possible, and a pending old reminder is replaced on reschedule or cleared on cancellation. Do not send test traffic to real numbers as part of the local demo; the automated regression uses a loopback fake provider.
 
+## Practitioner-only access
+
+A workspace administrator can opt in for an account with the existing Host role and an active bookable employee. The account opens My consultations only and cannot access corporate visitor registers, the directory, queue administration or other workspace APIs. Existing Host accounts are unchanged unless you set the option; saving an account revokes its current sessions. This is role scoping inside one workspace, not tenant or site isolation.
+
 ## Deployment gates
 The server binds to loopback and rejects non-local Host/Origin headers. Public HTTPS is not deployed. Before hosting, configure and verify TLS, allowed origins, secure session cookies, authenticated staff access, network restrictions, persistent protected storage, backup restoration, health monitoring, provider secrets, rollback and load testing. Keep real notifications disabled pending verified contact ownership, consent and durable appointment delivery controls. Consult the institution about applicable POPIA and healthcare confidentiality obligations.
 

@@ -704,6 +704,27 @@ test('generic institution booking shares resource capacity and uses private time
  }finally{await f.close();}
 });
 
+test('practitioner-only host permission denies corporate workspace APIs without changing regular hosts',async()=>{
+ const f=await fixture();try{
+ const admin=f.client();await admin.setup();const config=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...config,institutionType:'healthcare'})).status,200);
+ const regular=await employee(admin,'Regular Host'),clinical=(await admin.send('/api/employees','POST',{name:'Fictional Practitioner',bookable:true,consultationRoom:'Room 1',appointmentServices:['Consultation']})).data;
+ const make=(username,role,employeeId)=>admin.send('/api/users','POST',{name:username,username,role,employeeId,clinicalOnly:true,password});
+ assert.equal((await make('invalid.regular','host',regular.id)).status,400);
+ assert.equal((await make('invalid.staff','receptionist',clinical.id)).status,400);
+ const created=await make('practitioner.only','host',clinical.id);assert.equal(created.status,201,JSON.stringify(created.data));assert.equal(created.data.clinicalOnly,true);
+ await account(admin,'regular.host','host',regular.id);
+ const normal=f.client(),limited=f.client();await normal.login('regular.host');assert.equal((await normal.send('/api/employees')).status,200);
+ const signedIn=await limited.login('practitioner.only');assert.equal(signedIn.user.clinicalOnly,true);
+ for(const route of ['/api/employees','/api/appointments','/api/visitors','/api/operations/readiness','/api/queue/tickets'])assert.equal((await limited.send(route)).status,403,route);
+ assert.equal((await limited.send('/api/appointments/dashboard')).status,200);
+ assert.equal((await limited.send('/api/appointments/journey-history?id='+randomUUID())).status,404);
+ const legacy={...created.data,name:'Updated practitioner'};delete legacy.clinicalOnly;
+ const updated=await admin.send('/api/users/'+created.data.id,'PUT',legacy);assert.equal(updated.status,200);assert.equal(updated.data.clinicalOnly,true);
+ assert.equal((await limited.send('/api/appointments/dashboard')).status,401);
+ await limited.login('practitioner.only');assert.equal((await limited.send('/api/employees')).status,403);
+ }finally{await f.close();}
+});
+
 test('optional ancillary queues transfer only the operational ticket',async()=>{
  const f=await fixture();try{
  const admin=f.client(),anon=f.client();await admin.setup();const settings=(await admin.send('/api/settings')).data;

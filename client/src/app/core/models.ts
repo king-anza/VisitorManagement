@@ -1,5 +1,5 @@
 export type UserRole = 'admin' | 'receptionist' | 'host' | 'security';
-export interface WorkspaceUser { id:string; name:string; username:string; role:UserRole; employeeId:string|null; active:boolean; version:number; createdAt:string; }
+export interface WorkspaceUser { id:string; name:string; username:string; role:UserRole; clinicalOnly?:boolean; employeeId:string|null; active:boolean; version:number; createdAt:string; }
 export type InstitutionType = 'corporate'|'healthcare'|'government'|'banking'|'education'|'other';
 export type PublicTheme = 'classic'|'blue'|'high-contrast';
 export interface PublicSettings { publicLogo?:string;publicDeskLabel?:string; kioskWalkInHostId?:string; kioskWalkInQueueId?:string; kioskAppointmentQueueId?:string; appointmentTimeZone?:string; appointmentUtcOffsetMinutes?:number; publicBookingEnabled?:boolean; closureDates?:string[]; brandMark?:string; welcomeText?:string; publicTheme?:PublicTheme; institutionType?:InstitutionType; visitorsEnabled?:boolean; appointmentsEnabled?:boolean; queueEnabled?:boolean; organisationName:string; siteName:string; privacyNotice:string; biometricNotice?:string; categories:string[]; requiredFields:string[]; capacityLimit:number; retentionDays?:number; queueRetentionDays?:number; kioskTimeoutSeconds?:number; }

@@ -552,6 +552,7 @@ const server = http.createServer(async (req, res) => {
     if (!session) fail(401, 'Please sign in. Your session may have expired.');
     const { user } = session;
     req.authorizedSession = session;
+    if(user.clinicalOnly&&!new Set(['POST /api/auth/logout','POST /api/auth/password','GET /api/appointments/dashboard','GET /api/appointments/journey-history','POST /api/appointments/practitioner-action']).has(req.method+' '+route))fail(403,'This account is limited to the practitioner workspace.');
     if (write && req.headers['x-csrf-token'] !== session.csrf) fail(403, 'Invalid session token. Refresh and try again.');
     if (route.startsWith('/api/queue/')) requireModule('queueEnabled');
     if (route==='/api/appointments'||route.startsWith('/api/appointments/')) requireModule('appointmentsEnabled');
@@ -994,6 +995,9 @@ const server = http.createServer(async (req, res) => {
         if (!roles.includes(role)) fail(400, 'Invalid role.');
         if (employeeId && !get('SELECT id FROM employees WHERE id=? AND active=1', employeeId) && employeeId !== previous?.employeeId) fail(400, 'Select an active employee.');
         if (role === 'host' && !employeeId) fail(400, 'Host accounts must be linked to an employee.');
+        const clinicalOnly=input.clinicalOnly===undefined?!!previous?.clinicalOnly:input.clinicalOnly;
+        if(typeof clinicalOnly!=='boolean')fail(400,'Invalid practitioner access setting.');
+        if(clinicalOnly&&(role!=='host'||!get('SELECT id FROM employees WHERE id=? AND active=1 AND bookable=1',employeeId||'')))fail(400,'Practitioner-only access requires an active bookable host.');
         const active = input.active ?? true; if (typeof active !== 'boolean') fail(400, 'Invalid account status.');
         if (id === user.id && (!active || role !== 'admin')) fail(400, 'You cannot suspend or demote your own administrator account.');
         if (get('SELECT id FROM users WHERE username=? AND id<>?', username, id)) fail(409, 'That username is already in use.');
@@ -1002,9 +1006,9 @@ const server = http.createServer(async (req, res) => {
         if (previous) version(input, get('SELECT * FROM users WHERE id=?', id));
         if (get('SELECT id FROM users WHERE username=? AND id<>?', username, id)) fail(409, 'That username is already in use.');
         transaction(() => {
-          if (previous) { run('UPDATE users SET name=?,username=?,passwordHash=?,role=?,employeeId=?,active=?,version=version+1 WHERE id=?', name, username, hash, role, employeeId, Number(active), id); run('DELETE FROM sessions WHERE userId=?', id); }
-          else run('INSERT INTO users(id,name,username,passwordHash,role,employeeId,active,createdAt) VALUES(?,?,?,?,?,?,?,?)', id, name, username, hash, role, employeeId, Number(active), now());
-          audit(user, previous ? 'account.updated' : 'account.created', id, { role, active, passwordReset: !!previous && !!input.password });
+          if (previous) { run('UPDATE users SET name=?,username=?,passwordHash=?,role=?,employeeId=?,active=?,clinicalOnly=?,version=version+1 WHERE id=?', name, username, hash, role, employeeId, Number(active), Number(clinicalOnly), id); run('DELETE FROM sessions WHERE userId=?', id); }
+          else run('INSERT INTO users(id,name,username,passwordHash,role,employeeId,active,clinicalOnly,createdAt) VALUES(?,?,?,?,?,?,?,?,?)', id, name, username, hash, role, employeeId, Number(active), Number(clinicalOnly), now());
+          audit(user, previous ? 'account.updated' : 'account.created', id, { role, active, clinicalOnly, passwordReset: !!previous && !!input.password });
         });
         return json(res, previous ? 200 : 201, publicUser(get('SELECT * FROM users WHERE id=?', id)));
       }
