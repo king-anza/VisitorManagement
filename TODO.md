@@ -20,8 +20,8 @@ This file tracks every improvement proposed in the product review. A checked box
 - [x] M02.1 Extend employee directory with bookable practitioner/service assignments and consultation room. Verified by CI 49319182130 (backend, build, browser).
 - [x] M02.2 Configure recurring working hours, breaks, appointment durations, buffers and slot capacity. Verified by CI 49319182130 (backend, build, browser).
 - [x] M02.3 Configure leave, closures, holidays and one-off schedule overrides. Verified by CI 49319182130 (backend, build, browser).
-- [ ] M02.4 Calculate available time slots using the institution timezone (Africa/Johannesburg default for demo); exclude past and unavailable slots. **IMPLEMENTED — TEST PENDING**: SAST slot calculation, closure/leave/break and time filtering.
-- [ ] M02.5 Enforce transactional overlap and capacity checks across staff and public booking, rescheduling and concurrent requests. **IMPLEMENTED — TEST PENDING**: Shared transactional checks for managed staff/public bookings, capacity and room conflict checks; regression added.
+- [ ] M02.4 Calculate available time slots using the institution timezone (Africa/Johannesburg default for demo); exclude past and unavailable slots. **DEMO VERIFIED; CONFIGURABLE TIMEZONE OPEN**: Backend integration in [CI 50449070116](https://github.com/king-anza/VisitorManagement/actions/runs/50449070116) verified exact SAST conversion, past-date rejection, breaks and closures. The demo still uses a fixed SAST timezone.
+- [x] M02.5 Enforce transactional overlap and capacity checks across staff and public booking, rescheduling and concurrent requests. Backend integration in [CI 50449070116](https://github.com/king-anza/VisitorManagement/actions/runs/50449070116) verified concurrent public booking capacity, shared-room conflicts across staff and public bookings, and no time/version changes after a rejected reschedule.
 
 #### M03 — Appointment booking
 - [ ] M03.1 Build mobile-first public booking page: service, practitioner (or any available), date and time. **IMPLEMENTED — TEST PENDING**: Mobile public page /book, service/provider/date/time.
