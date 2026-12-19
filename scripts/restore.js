@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {SCHEMA_VERSION} from '../lib/store.js';
+
 export function restoreBackup(source, destination) {
   const input = path.resolve(source), target = path.resolve(destination);
   if (!fs.existsSync(input) || !fs.statSync(input).isFile()) throw new Error('Backup file not found.');
@@ -11,7 +13,7 @@ export function restoreBackup(source, destination) {
   try {
     if (sourceDb.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('Backup failed integrity verification.');
     const version = sourceDb.prepare('PRAGMA user_version').get().user_version;
-    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(version)) throw new Error('Unsupported backup schema version.');
+    if (!Number.isInteger(version)||version<1||version>SCHEMA_VERSION) throw new Error('Unsupported backup schema version.');
     const tables = ['visitors', 'employees', 'users', 'sessions', 'audit', 'metadata'];
     if (version >= 2) tables.push('visitor_profiles', 'appointments');
     if (version >= 3) tables.push('emergencies', 'emergency_visitors');
