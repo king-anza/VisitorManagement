@@ -197,7 +197,7 @@ function enforceSlot(record,previous,force=false){
 }
 function bookingConfirmation(row){return {reference:row.id,practitioner:row.host,service:row.purpose,scheduledFor:row.scheduledFor,expectedEnd:row.expectedEnd,room:row.destination,status:row.status};}
 function requirePublicBooking(){const config=settings();if(!config.publicBookingEnabled||!config.appointmentsEnabled||config.institutionType!=='healthcare')fail(403,'Public demo booking is disabled. Contact reception.');}
-function limitPublicBooking(req,write){const key=req.socket.remoteAddress||'local',at=Date.now();for(const [k,v] of publicBookingRequests)if(v.until<=at)publicBookingRequests.delete(k);const entry=publicBookingRequests.get(key)||{until:at+60000,reads:0,writes:0};const field=write?'writes':'reads';if(++entry[field]>(write?12:120))fail(429,'Too many booking requests. Contact reception.');publicBookingRequests.set(key,entry);}
+function limitPublicBooking(req,res,write){const key=req.socket.remoteAddress||'local',at=Date.now();for(const [k,v] of publicBookingRequests)if(v.until<=at)publicBookingRequests.delete(k);const entry=publicBookingRequests.get(key)||{until:at+60000,reads:0,writes:0};const field=write?'writes':'reads';if(++entry[field]>(write?12:120)){res.setHeader('Retry-After',Math.max(1,Math.ceil((entry.until-at)/1000)));fail(429,'Too many booking requests. Contact reception.');}publicBookingRequests.set(key,entry);}
 const appointmentValues = record => [record.name, record.company, record.email, record.phone, record.hostId, record.host, record.department, record.purpose, record.category, record.vehicle, record.destination, record.escortRequired, record.escortName, record.inductionAcceptedAt, record.assistanceNotes, record.notes, record.scheduledFor, record.expectedEnd];
 function visible(record, user) {
   const { requestKey, bookingRequestHash, bookingPayloadHash, ...result } = record;
@@ -325,6 +325,7 @@ const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': '
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy','camera=(self), microphone=(), geolocation=()');
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
   res.setHeader('Cache-Control', 'no-store');
   try {
@@ -345,7 +346,7 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/auth/session' && req.method === 'GET') { const session = auth.session(req); return json(res, 200, { setupRequired: !get('SELECT id FROM users LIMIT 1'), user: session?.user || null, csrf: session?.csrf || null, settings: publicSettings(settings()) }); }
     if (route.startsWith('/api/kiosk/') || route.startsWith('/api/public/queue/')) requireModule('queueEnabled');
     if(route.startsWith('/api/public/booking/')){
-      requirePublicBooking();limitPublicBooking(req,write);
+      requirePublicBooking();limitPublicBooking(req,res,write);
       if(route==='/api/public/booking/config'&&req.method==='GET'){
         const c=settings(),practitioners=all('SELECT id,name,consultationRoom,appointmentServices FROM employees WHERE active=1 AND bookable=1 ORDER BY name').map(row=>({id:row.id,name:row.name,room:row.consultationRoom,services:JSON.parse(row.appointmentServices)}));
         return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:c.appointmentTimeZone,utcOffsetMinutes:appointmentZones[c.appointmentTimeZone]});
@@ -390,7 +391,8 @@ const server = http.createServer(async (req, res) => {
       if(settings().institutionType!=='healthcare')fail(403,'Healthcare check-in is not enabled.');
       requireModule('appointmentsEnabled');
       const rateKey=req.socket.remoteAddress||'local',at=Date.now(),recent=(appointmentKioskRequests.get(rateKey)||[]).filter(value=>at-value<60000);
-      if(recent.length>=10)fail(429,'Too many appointment check-in attempts. Ask reception for assistance.');recent.push(at);appointmentKioskRequests.set(rateKey,recent);
+      for(const [key,attempts] of appointmentKioskRequests)if(attempts.at(-1)<=at-60000)appointmentKioskRequests.delete(key);
+      if(recent.length>=10){res.setHeader('Retry-After',Math.max(1,Math.ceil((recent[0]+60000-at)/1000)));fail(429,'Too many appointment check-in attempts. Ask reception for assistance.');}recent.push(at);appointmentKioskRequests.set(rateKey,recent);
       const input=await body(req),reference=text(input,'reference',true).toLowerCase(),phoneLast4=text(input,'phoneLast4',true),serviceId=text(input,'queueServiceId',true),requestKey=text(input,'requestKey',true),trackingToken=text(input,'trackingToken',true);
       if(!/^[a-f0-9-]{36}$/.test(reference)||!/^[0-9]{4}$/.test(phoneLast4)||!/^[a-f0-9-]{36}$/.test(requestKey)||!/^[a-f0-9-]{36}$/.test(trackingToken))fail(404,'Appointment could not be verified. Ask reception for assistance.');
       const configuredQueue=settings().kioskAppointmentQueueId;
@@ -505,6 +507,21 @@ const server = http.createServer(async (req, res) => {
       if (!auth.session(req) || get('SELECT passwordHash FROM users WHERE id=?', user.id).passwordHash !== current.passwordHash) fail(409, 'Account changed. Sign in again.');
       transaction(() => { run('UPDATE users SET passwordHash=?,version=version+1 WHERE id=?', hash, user.id); run('DELETE FROM sessions WHERE userId=?', user.id); audit(user, 'account.password_changed', user.id); });
       return json(res, 200, auth.login(res, get('SELECT * FROM users WHERE id=?', user.id)));
+    }
+    if(route==='/api/operations/readiness'&&req.method==='GET'){
+      allow(user,['admin']);
+      const config=settings(),lastBackup=get("SELECT value FROM metadata WHERE key='last-backup'")?.value,lastRetention=get("SELECT value FROM metadata WHERE key='last-retention-run'")?.value;
+      const ageHours=value=>Number.isFinite(Date.parse(value))?Math.max(0,Math.floor((Date.now()-Date.parse(value))/3600000)):null;
+      const dispatch=get("SELECT COUNT(*) pending, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) failed FROM (SELECT status FROM queue_notifications WHERE status IN ('pending','failed') UNION ALL SELECT status FROM appointment_notifications WHERE status IN ('pending','failed'))");
+      const age=ageHours(lastBackup);
+      return json(res,200,{checks:{
+        secureSessionCookie:process.env.COOKIE_SECURE==='1',
+        backupFreshWithin24Hours:age!==null&&age<24,
+        lastBackupAgeHours:age,lastRetentionAgeHours:ageHours(lastRetention),
+        notificationProviderConfigured:notificationProvider.configured,
+        publicDemoBookingEnabled:config.publicBookingEnabled,
+        kioskRoutingConfigured:!!(config.kioskWalkInHostId&&config.kioskWalkInQueueId&&config.kioskAppointmentQueueId)
+      },outbox:{pending:dispatch.pending-(dispatch.failed||0),failed:dispatch.failed||0},productionReady:false});
     }
     if (route === '/api/settings' && req.method === 'GET') { allow(user, ['admin']); return json(res, 200, settings()); }
     if (route === '/api/settings' && req.method === 'PUT') {

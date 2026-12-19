@@ -8,3 +8,5 @@
 .kiosk.theme-blue{background:#e6f1fc;border-radius:16px}.theme-blue .brand-icon,.theme-blue .button.primary{background:#174b86;color:#fff}.kiosk.theme-contrast{background:#000;color:#fff;border-radius:16px}.theme-contrast .brand,.theme-contrast header{color:#fff}.theme-contrast .brand-icon,.theme-contrast .button.primary{background:#000;color:#fff;border:2px solid currentColor}.theme-contrast form,.theme-contrast .ticket-card{color:#000}.custom-welcome{font-weight:600;overflow-wrap:anywhere}
 
 .public-logo{display:inline-block;vertical-align:middle;object-fit:contain;max-width:100%;height:40px;width:40px;margin-inline-end:.4rem}
+
+.kiosk a.button,.kiosk button,.kiosk select{min-height:44px}.kiosk :is(button,input,select,a):focus-visible{outline:3px solid #1467a3;outline-offset:3px}.kiosk nav{display:flex;flex-wrap:wrap;gap:.5rem}.kiosk .ticket-card{overflow-wrap:anywhere}

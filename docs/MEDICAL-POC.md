@@ -56,6 +56,13 @@ The seed leaves one future booking, a walk-in waiting and a completed patient jo
 - Confirm retention, consent, contact verification, notifications and responsibility with the institution.
 - Record acceptance, defects and owners; do not enable real patient processing before approval.
 
+## Local readiness and incident checklist
+
+- Verify `GET /api/health` responds locally. For a signed-in administrator, `GET /api/operations/readiness` gives aggregate signals only: secure-cookie configuration, backup and retention age, route configuration, and pending/failed notification counts. It deliberately never returns “production ready.” No request body, credentials, mobile number, booking reference or filesystem path belongs in support evidence.
+- In the fictional browser rehearsal use only the keyboard to choose a slot, acknowledge privacy, confirm, and locate the focused confirmation title. Enter a fictional reference and last four at the kiosk; switch modes and verify both values are blank on return. Confirm the three existing languages with local reviewers, recording corrections separately; do not publish unreviewed Tshivenda medical wording.
+- If a check is red, stop the demo, direct arrivals to authorised reception and record the timestamp, failed check and owner. Verify the latest disposable restore before resuming. If a privacy incident is suspected, preserve only necessary logs in restricted storage and escalate to the organisation’s privacy owner. Do not include visitor details in issue titles or public screenshots.
+- For a later authorised HTTPS environment, verify the cookie has Secure, HttpOnly and SameSite=Strict; validate role revocation and review camera permissions. No admin status response grants a TLS, storage encryption, legal or clinical sign-off.
+
 ## Deployment gates
 The server binds to loopback and rejects non-local Host/Origin headers. Public HTTPS is not deployed. Before hosting, configure and verify TLS, allowed origins, secure session cookies, authenticated staff access, network restrictions, persistent protected storage, backup restoration, health monitoring, provider secrets, rollback and load testing. Keep real notifications disabled pending verified contact ownership, consent and durable appointment delivery controls. Consult the institution about applicable POPIA and healthcare confidentiality obligations.
 

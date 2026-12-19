@@ -651,6 +651,25 @@ test('healthcare kiosk securely checks an appointment into its queue',async()=>{
 });
 
 
+test('administrator-only operational readiness and anonymous booking rate limits',async()=>{
+ const f=await fixture();try{
+ const admin=f.client(),anon=f.client();await admin.setup();
+ await account(admin,'readiness.reception','receptionist');const employee=f.client();await employee.login('readiness.reception');
+ assert.equal((await anon.send('/api/operations/readiness')).status,401);
+ assert.equal((await employee.send('/api/operations/readiness')).status,403);
+ const status=await admin.send('/api/operations/readiness');assert.equal(status.status,200);assert.equal(status.headers.get('cache-control'),'no-store');
+ assert.match(status.headers.get('permissions-policy'),/camera=\(self\)/);
+ assert.equal(status.data.productionReady,false);assert.deepEqual(status.data.outbox,{pending:0,failed:0});
+ assert.equal(status.data.checks.notificationProviderConfigured,false);
+ assert.ok(!JSON.stringify(status.data).includes(f.dir));
+ const settings=(await admin.send('/api/settings')).data;
+ assert.equal((await admin.send('/api/settings','PUT',{...settings,institutionType:'healthcare',publicBookingEnabled:true})).status,200);
+ for(let i=0;i<12;i++)assert.equal((await anon.send('/api/public/booking/create','POST',{phone:'Fictional-only'})).status,400);
+ const denied=await anon.send('/api/public/booking/create','POST',{phone:'Fictional-only'});
+ assert.equal(denied.status,429);assert.ok(Number(denied.headers.get('retry-after'))>0);assert.doesNotMatch(JSON.stringify(denied.data),/Fictional-only/);
+ }finally{await f.close();}
+});
+
 test('scheduled queue intake guards administrative changes and public joins',async()=>{
  const f=await fixture();try{
  const admin=f.client();await admin.setup();const kiosk=f.client();
