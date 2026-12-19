@@ -186,7 +186,8 @@ function slotsFor(host,date,excludeId=''){
 function enforceSlot(record,previous,force=false){
   requireModule('appointmentsEnabled');
   const host=get('SELECT * FROM employees WHERE id=?',record.hostId);
-  const managed=force||!!previous?.slotManaged||(settings().institutionType==='healthcare'&&!!host?.bookable);
+  const config=settings();
+  const managed=force||!!previous?.slotManaged||((config.institutionType==='healthcare'||config.publicBookingEnabled)&&!!host?.bookable);
   if(!managed)return {managed:0,buffer:0};
   if(!host?.active||!host.bookable||!JSON.parse(host.appointmentServices).includes(record.purpose))fail(400,'Select a bookable practitioner and assigned appointment service.');
   const slot=slotsFor(host,localDate(record.scheduledFor),previous?.id||'').find(x=>x.scheduledFor===record.scheduledFor);
@@ -195,8 +196,9 @@ function enforceSlot(record,previous,force=false){
   record.expectedEnd=slot.expectedEnd;record.destination=host.consultationRoom;
   return {managed:1,buffer:JSON.parse(host.availability).bufferMinutes};
 }
+function confirmationAvailable(row){return !!row&&Date.now()-Date.parse(row.createdAt)<30*60000;}
 function bookingConfirmation(row){return {reference:row.id,practitioner:row.host,service:row.purpose,scheduledFor:row.scheduledFor,expectedEnd:row.expectedEnd,room:row.destination,status:row.status};}
-function requirePublicBooking(){const config=settings();if(!config.publicBookingEnabled||!config.appointmentsEnabled||config.institutionType!=='healthcare')fail(403,'Public demo booking is disabled. Contact reception.');}
+function requirePublicBooking(){const config=settings();if(!config.publicBookingEnabled||!config.appointmentsEnabled )fail(403,'Public demo booking is disabled. Contact reception.');}
 function limitPublicBooking(req,res,write){const key=req.socket.remoteAddress||'local',at=Date.now();for(const [k,v] of publicBookingRequests)if(v.until<=at)publicBookingRequests.delete(k);const entry=publicBookingRequests.get(key)||{until:at+60000,reads:0,writes:0};const field=write?'writes':'reads';if(++entry[field]>(write?12:120)){res.setHeader('Retry-After',Math.max(1,Math.ceil((entry.until-at)/1000)));fail(429,'Too many booking requests. Contact reception.');}publicBookingRequests.set(key,entry);}
 const appointmentValues = record => [record.name, record.company, record.email, record.phone, record.hostId, record.host, record.department, record.purpose, record.category, record.vehicle, record.destination, record.escortRequired, record.escortName, record.inductionAcceptedAt, record.assistanceNotes, record.notes, record.scheduledFor, record.expectedEnd];
 function visible(record, user) {
@@ -349,13 +351,20 @@ const server = http.createServer(async (req, res) => {
       requirePublicBooking();limitPublicBooking(req,res,write);
       if(route==='/api/public/booking/config'&&req.method==='GET'){
         const c=settings(),practitioners=all('SELECT id,name,consultationRoom,appointmentServices FROM employees WHERE active=1 AND bookable=1 ORDER BY name').map(row=>({id:row.id,name:row.name,room:row.consultationRoom,services:JSON.parse(row.appointmentServices)}));
-        return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:c.appointmentTimeZone,utcOffsetMinutes:appointmentZones[c.appointmentTimeZone]});
+        return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,institutionType:c.institutionType,practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:c.appointmentTimeZone,utcOffsetMinutes:appointmentZones[c.appointmentTimeZone]});
       }
       if(route==='/api/public/booking/slots'&&req.method==='GET'){
         const date=url.searchParams.get('date'),service=url.searchParams.get('service'),hostId=url.searchParams.get('hostId')||'';
         slotDate(date);if(!service||service.length>80)fail(400,'Select a service.');
         const hosts=all('SELECT * FROM employees WHERE active=1 AND bookable=1').filter(h=>(!hostId||h.id===hostId)&&JSON.parse(h.appointmentServices).includes(service));
         return json(res,200,hosts.flatMap(h=>slotsFor(h,date)).sort((a,b)=>a.scheduledFor.localeCompare(b.scheduledFor)));
+      }
+      if(route==='/api/public/booking/lookup'&&req.method==='POST'){
+        const input=await body(req),reference=text(input,'reference').toLowerCase(),requestKey=text(input,'requestKey');
+        if(!/^[a-f0-9-]{36}$/.test(reference)||!/^[a-f0-9-]{36}$/.test(requestKey))fail(404,'A recent confirmation could not be found. Ask reception.');
+        const row=get('SELECT * FROM appointments WHERE id=? AND bookingRequestHash=?',reference,createHash('sha256').update(requestKey).digest('hex'));
+        if(!confirmationAvailable(row))fail(404,'A recent confirmation could not be found. Ask reception.');
+        return json(res,200,bookingConfirmation(row));
       }
       if(route==='/api/public/booking/create'&&req.method==='POST'){
         const input=await body(req);requirePublicBooking();
@@ -369,10 +378,11 @@ const server = http.createServer(async (req, res) => {
         const hash=createHash('sha256').update(key).digest('hex'),payloadHash=createHash('sha256').update(JSON.stringify([name,phone,emailValue,hostId,service,scheduledFor,input.notificationConsent===true])).digest('hex');
         const result=transaction(()=>{
           const existing=get('SELECT * FROM appointments WHERE bookingRequestHash=?',hash);
-          if(existing){if(existing.bookingPayloadHash!==payloadHash)fail(409,'Booking request already used. Start another booking.');return {row:existing,repeated:true};}
+          if(existing){if(existing.bookingPayloadHash!==payloadHash||!confirmationAvailable(existing))fail(409,'This booking request cannot be repeated. Ask reception before booking again.');return {row:existing,repeated:true};}
           const host=get('SELECT * FROM employees WHERE id=?',hostId);
           if(!host?.active||!host.bookable)fail(400,'Select a bookable practitioner.');
-          const record={name,company:'',email:emailValue,phone,hostId,host:host.name,department:host.department,purpose:service,category:'Patient',vehicle:'',destination:host.consultationRoom,escortRequired:0,escortName:'',inductionAcceptedAt:null,assistanceNotes:'',notes:'',scheduledFor,expectedEnd:null};
+          const config=settings();
+          const record={name,company:'',email:emailValue,phone,hostId,host:host.name,department:host.department,purpose:service,category:config.institutionType==='healthcare'?'Patient':config.categories.find(x=>x!=='Patient')||'Visitor',vehicle:'',destination:host.consultationRoom,escortRequired:0,escortName:'',inductionAcceptedAt:null,assistanceNotes:'',notes:'',scheduledFor,expectedEnd:null};
           const slot=enforceSlot(record,null,true),id=randomUUID(),profileId=randomUUID(),at=now();
           // Public input cannot overwrite an existing visitor profile.
           run('INSERT INTO visitor_profiles(id,name,company,email,phone,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',profileId,name,'',emailValue,phone,at,at);
@@ -551,7 +561,7 @@ const server = http.createServer(async (req, res) => {
       if(!['classic','blue','high-contrast'].includes(publicTheme))fail(400,'Invalid public theme.');
       const publicBookingEnabled=input.publicBookingEnabled===undefined?current.publicBookingEnabled:input.publicBookingEnabled;
       if(typeof publicBookingEnabled!=='boolean')fail(400,'Invalid public booking option.');
-      if(publicBookingEnabled&&(institutionType!=='healthcare'||!modules.appointmentsEnabled))fail(400,'Public demo booking requires healthcare mode and appointments enabled.');
+      if(publicBookingEnabled&&(!modules.appointmentsEnabled))fail(400,'Public demo booking requires appointments to be enabled.');
       const closureDates=closureDatesFor(input.closureDates===undefined?current.closureDates:input.closureDates);
       const appointmentTimeZone=input.appointmentTimeZone??current.appointmentTimeZone;
       if(typeof appointmentTimeZone!=='string'||!Object.hasOwn(appointmentZones,appointmentTimeZone))fail(400,'Choose a supported appointment timezone.');

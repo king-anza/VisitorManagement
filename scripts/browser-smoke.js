@@ -100,6 +100,8 @@ try{
  assert.match(await evaluate(`document.querySelector('app-public-booking .reference').textContent`),/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
  const confirmation=await evaluate(`document.querySelector('app-public-booking').textContent`);assert.match(confirmation,/Africa\/Nairobi/);assert.match(confirmation,/show it at reception/i);assert.match(confirmation,/change or cancel/i);assert.doesNotMatch(confirmation,/Fictional Booking Patient|0123456789/);
  assert.equal(await evaluate(`document.documentElement.scrollWidth>window.innerWidth`),false,'Mobile booking page must not overflow.');
+ await evaluate(`[...document.querySelectorAll('app-public-booking button')].find(b=>b.textContent.trim()==='Check recent confirmation').click()`);
+ await waitFor(`document.querySelector('app-public-booking [role="status"]')?.textContent.includes('expected') && !document.querySelector('app-public-booking button').disabled`);
  await screenshot('public-booking-mobile.png');
  await call('Emulation.setDeviceMetricsOverride',{width:768,height:1024,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:base+'/queue-display'});

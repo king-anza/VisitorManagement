@@ -63,6 +63,12 @@ The seed leaves one future booking, a walk-in waiting and a completed patient jo
 - If a check is red, stop the demo, direct arrivals to authorised reception and record the timestamp, failed check and owner. Verify the latest disposable restore before resuming. If a privacy incident is suspected, preserve only necessary logs in restricted storage and escalate to the organisation’s privacy owner. Do not include visitor details in issue titles or public screenshots.
 - For a later authorised HTTPS environment, verify the cookie has Secure, HttpOnly and SameSite=Strict; validate role revocation and review camera permissions. No admin status response grants a TLS, storage encryption, legal or clinical sign-off.
 
+## Optional generic scheduling and ancillary destinations
+
+- For a fictional banking, government, corporate, education, or other service scenario, choose the institution type, enable appointments, create a bookable staff member or resource with service hours and capacity, then explicitly enable public demo booking. Staff and public bookings share conflict protection. Healthcare kiosk and clinical features stay healthcare-only.
+- The public form can recheck a confirmation for 30 minutes using its original in-memory request key; the visible reference alone cannot open a booking. After expiry or leaving the page, use authorised reception instead. Limiters protect the app locally; any hosted gateway still needs a separate abuse review.
+- Pharmacy, laboratory and payment desks can be configured as optional queue destinations. Use neutral desk/room labels on the public display. Transfer tickets only; this is not a prescription, lab-result, payment-processing, clinical or accounting system.
+
 ## Deployment gates
 The server binds to loopback and rejects non-local Host/Origin headers. Public HTTPS is not deployed. Before hosting, configure and verify TLS, allowed origins, secure session cookies, authenticated staff access, network restrictions, persistent protected storage, backup restoration, health monitoring, provider secrets, rollback and load testing. Keep real notifications disabled pending verified contact ownership, consent and durable appointment delivery controls. Consult the institution about applicable POPIA and healthcare confidentiality obligations.
 

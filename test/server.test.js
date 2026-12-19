@@ -651,6 +651,58 @@ test('healthcare kiosk securely checks an appointment into its queue',async()=>{
 });
 
 
+test('generic institution booking shares resource capacity and uses private time-limited confirmations',async()=>{
+ const f=await fixture();try{
+ const admin=f.client(),anon=f.client();await admin.setup();const defaults=(await admin.send('/api/settings')).data;
+ assert.equal((await anon.send('/api/public/booking/config')).status,403);
+ const date=new Date(Date.now()+7*86400000).toISOString().slice(0,10),weekday=new Date(date+'T00:00:00Z').getUTCDay();
+ const resource=await admin.send('/api/employees','POST',{name:'Fictional Desk Resource',bookable:true,consultationRoom:'Room 2',appointmentServices:['Document appointment'],availability:{days:[{weekday,start:'08:00',end:'12:00'}],durationMinutes:30,bufferMinutes:0,capacity:1}});assert.equal(resource.status,201,JSON.stringify(resource.data));
+ const query=new URLSearchParams({date,service:'Document appointment',hostId:resource.data.id});
+ for(const institutionType of ['banking','government','corporate','education','other']){
+   const changed=await admin.send('/api/settings','PUT',{...defaults,institutionType,publicBookingEnabled:true,categories:['Guest','Patient']});assert.equal(changed.status,200);
+   const config=await anon.send('/api/public/booking/config');assert.equal(config.data.institutionType,institutionType);
+ }
+ const slots=await anon.send('/api/public/booking/slots?'+query);assert.equal(slots.status,200);assert.ok(slots.data.length);
+ const slot=slots.data[0],requestKey=randomUUID(),body={name:'Fictional General Client',phone:'0100000000',privacyAccepted:true,service:'Document appointment',hostId:resource.data.id,scheduledFor:slot.scheduledFor,requestKey};
+ const made=await anon.send('/api/public/booking/create','POST',body);assert.equal(made.status,201,JSON.stringify(made.data));assert.equal(made.data.name,undefined);
+ const repeat=await anon.send('/api/public/booking/create','POST',body);assert.equal(repeat.status,200);assert.equal(repeat.data.reference,made.data.reference);
+ assert.equal((await anon.send('/api/public/booking/create','POST',{...body,name:'Other Fictional Client'})).status,409);
+ const lookup={reference:made.data.reference,requestKey};
+ assert.equal((await anon.send('/api/public/booking/lookup','POST',{...lookup,requestKey:randomUUID()})).status,404);
+ const confirmation=await anon.send('/api/public/booking/lookup','POST',lookup);assert.equal(confirmation.status,200);assert.equal(confirmation.data.phone,undefined);
+ const staff=await admin.send('/api/appointments','POST',{name:'Fictional Staff Client',hostId:resource.data.id,purpose:'Document appointment',scheduledFor:slot.scheduledFor});assert.equal(staff.status,409);
+ const expected=(await admin.send('/api/appointments?status=expected')).data;assert.equal(expected.length,1);assert.equal(expected[0].category,'Guest');
+ const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{db.prepare('UPDATE appointments SET createdAt=? WHERE id=?').run(new Date(Date.now()-31*60000).toISOString(),made.data.reference);}finally{db.close();}
+ assert.equal((await anon.send('/api/public/booking/lookup','POST',lookup)).status,404);
+ assert.equal((await anon.send('/api/public/booking/create','POST',body)).status,409);
+ assert.equal((await admin.send('/api/appointments?status=expected')).data.length,1);
+ }finally{await f.close();}
+});
+
+test('optional ancillary queues transfer only the operational ticket',async()=>{
+ const f=await fixture();try{
+ const admin=f.client(),anon=f.client();await admin.setup();const settings=(await admin.send('/api/settings')).data;
+ assert.equal((await admin.send('/api/settings','PUT',{...settings,institutionType:'healthcare'})).status,200);
+ const host=await employee(admin,'Fictional Reception');
+ const stages=[];
+ for(const [name,prefix,desk] of [['Reception','RCP','Desk 1'],['Pharmacy','PHA','Desk 2'],['Laboratory','LAB','Room 3'],['Payments','PAY','Counter 4']]){
+   const made=await admin.send('/api/queue/services','POST',{name,prefix,active:true,priorityEnabled:false,maxWaiting:2,estimatedMinutes:5});assert.equal(made.status,201);stages.push({...made.data,desk});
+ }
+ const visit=await admin.send('/api/appointments/walk-in','POST',{name:'Fictional Ancillary Visitor',hostId:host.id,queueServiceId:stages[0].id,requestKey:randomUUID()});assert.equal(visit.status,201);
+ let original;
+ for(let i=0;i<stages.length;i++){
+   const stage=stages[i],called=await admin.send('/api/queue/next','POST',{serviceId:stage.id,desk:stage.desk});assert.equal(called.status,200);original??=called.data.id;assert.equal(called.data.id,original);
+   const display=(await anon.send('/api/kiosk/display')).data;assert.ok(display.find(x=>x.ticketNumber===called.data.ticketNumber&&x.desk===stage.desk));assert.doesNotMatch(JSON.stringify(display),/Fictional|Pharmacy|Laboratory|Payments/);
+   const started=await admin.send('/api/queue/tickets/'+original+'/start','POST',{version:called.data.version});assert.equal(started.status,200);
+   const destination=stages[i+1];
+   const next=await admin.send('/api/queue/tickets/'+original+(destination?'/transfer':'/complete'),'POST',{version:started.data.version,...(destination?{serviceId:destination.id}:{})});
+   assert.equal(next.status,200);assert.equal(next.data.id,original);
+ }
+ assert.equal((await admin.send('/api/visitors/'+visit.data.id+'/checkout','POST',{version:visit.data.version})).status,200);
+ const history=(await admin.send('/api/appointments/journey-history?id='+visit.data.id)).data;assert.equal(history.filter(e=>e.action==='queue.transfer').length,3);
+ }finally{await f.close();}
+});
+
 test('administrator-only operational readiness and anonymous booking rate limits',async()=>{
  const f=await fixture();try{
  const admin=f.client(),anon=f.client();await admin.setup();
