@@ -581,7 +581,23 @@ test('public and staff appointments share slot protection, closure rules and saf
  assert.ok((await admin.send('/api/audit')).data.items.some(e=>e.action==='appointment.updated'&&e.entityId===created.id&&e.details.reason==='Verified managed reschedule'));
  const cancelled=await admin.send('/api/appointments/'+created.id+'/cancel','POST',{version:moved.data.version,reason:'Demo cancellation'});assert.equal(cancelled.status,200);
  assert.equal((await anonymous.send('/api/public/booking/slots?'+query)).data.length,5);
- const settings=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...settings,closureDates:[date]})).status,200);assert.deepEqual((await anonymous.send('/api/public/booking/slots?'+query)).data,[]);
+ const settings=(await admin.send('/api/settings')).data;
+ assert.equal(settings.appointmentTimeZone,'Africa/Johannesburg');
+ assert.equal((await admin.send('/api/settings','PUT',{...settings,appointmentTimeZone:'Europe/London'})).status,400);
+ const switched=await admin.send('/api/settings','PUT',{...settings,appointmentTimeZone:'Africa/Nairobi'});assert.equal(switched.status,200);assert.equal(switched.data.appointmentUtcOffsetMinutes,180);
+ const config2=await anonymous.send('/api/public/booking/config');assert.equal(config2.data.timezone,'Africa/Nairobi');
+ const shifted=await anonymous.send('/api/public/booking/slots?'+query);
+ assert.deepEqual(shifted.data.map(slot=>slot.scheduledFor.slice(11,16)),['05:00','05:30','06:30','07:00','07:30']);
+ const booked2=await anonymous.send('/api/public/booking/create','POST',{...payload,requestKey:randomUUID(),scheduledFor:shifted.data[0].scheduledFor});assert.equal(booked2.status,201);
+ assert.equal((await admin.send('/api/settings','PUT',{...switched.data,appointmentTimeZone:'UTC'})).status,409);
+ await f.stop();await f.start();await admin.login('admin');
+ assert.equal((await admin.send('/api/settings')).data.appointmentTimeZone,'Africa/Nairobi');
+ await account(admin,'visitor-security','security');
+ const security=f.client();await security.login('visitor-security');
+ assert.equal((await security.send('/api/appointments?status=all')).status,403);
+ assert.equal((await security.send('/api/settings','PUT',{...switched.data,appointmentTimeZone:'UTC'})).status,403);
+ assert.equal((await admin.send('/api/settings','PUT',{...switched.data,closureDates:[date]})).status,200);
+ assert.deepEqual((await anonymous.send('/api/public/booking/slots?'+query)).data,[]);
  }finally{await f.close();}
 });
 

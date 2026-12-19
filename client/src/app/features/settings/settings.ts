@@ -17,7 +17,7 @@ export class Settings implements OnInit {
     institutionType:this.fb.nonNullable.control<InstitutionType>('corporate',Validators.required),
     visitorsEnabled:[true],appointmentsEnabled:[true],queueEnabled:[true],publicBookingEnabled:[false],
     brandMark:['w.',[Validators.required,Validators.maxLength(8)]],welcomeText:['',Validators.maxLength(250)],publicTheme:this.fb.nonNullable.control<PublicTheme>('classic'),
-    closureDates:[''],
+    closureDates:[''],appointmentTimeZone:['Africa/Johannesburg',Validators.required],
     organisationName:['',Validators.required],siteName:['',Validators.required],
     privacyNotice:['',Validators.required],biometricNotice:['',Validators.required],
     categories:['',Validators.required],company:[false],email:[false],phone:[false],
@@ -34,7 +34,7 @@ export class Settings implements OnInit {
       const [s,r]=await Promise.all([this.api.settings(),this.api.retention()]);
       const required=new Set(s.requiredFields);
       this.form.reset({
-        institutionType:s.institutionType||'corporate',visitorsEnabled:s.visitorsEnabled!==false,appointmentsEnabled:s.appointmentsEnabled!==false,queueEnabled:s.queueEnabled!==false,publicBookingEnabled:s.publicBookingEnabled===true,brandMark:s.brandMark||'w.',welcomeText:s.welcomeText||'',publicTheme:s.publicTheme||'classic',closureDates:(s.closureDates||[]).join('\n'),organisationName:s.organisationName,siteName:s.siteName,privacyNotice:s.privacyNotice,
+        institutionType:s.institutionType||'corporate',visitorsEnabled:s.visitorsEnabled!==false,appointmentsEnabled:s.appointmentsEnabled!==false,queueEnabled:s.queueEnabled!==false,publicBookingEnabled:s.publicBookingEnabled===true,brandMark:s.brandMark||'w.',welcomeText:s.welcomeText||'',publicTheme:s.publicTheme||'classic',closureDates:(s.closureDates||[]).join('\n'),appointmentTimeZone:s.appointmentTimeZone||'Africa/Johannesburg',organisationName:s.organisationName,siteName:s.siteName,privacyNotice:s.privacyNotice,
         biometricNotice:s.biometricNotice||'Biometric verification is optional. You may choose manual assistance instead.',
         categories:s.categories.join('\n'),company:required.has('company'),email:required.has('email'),
         phone:required.has('phone'),destination:required.has('destination'),
@@ -51,7 +51,7 @@ export class Settings implements OnInit {
       const v=this.form.getRawValue();
       const fields=['company','email','phone','destination','expectedDeparture','vehicle'].filter(k=>v[k as keyof typeof v]===true);
       const saved=await this.api.saveSettings({
-        institutionType:v.institutionType,visitorsEnabled:v.visitorsEnabled,appointmentsEnabled:v.appointmentsEnabled,queueEnabled:v.queueEnabled,publicBookingEnabled:v.publicBookingEnabled,brandMark:v.brandMark,welcomeText:v.welcomeText,publicTheme:v.publicTheme,closureDates:v.closureDates.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),organisationName:v.organisationName,siteName:v.siteName,privacyNotice:v.privacyNotice,
+        institutionType:v.institutionType,visitorsEnabled:v.visitorsEnabled,appointmentsEnabled:v.appointmentsEnabled,queueEnabled:v.queueEnabled,publicBookingEnabled:v.publicBookingEnabled,brandMark:v.brandMark,welcomeText:v.welcomeText,publicTheme:v.publicTheme,appointmentTimeZone:v.appointmentTimeZone,closureDates:v.closureDates.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),organisationName:v.organisationName,siteName:v.siteName,privacyNotice:v.privacyNotice,
         biometricNotice:v.biometricNotice,categories:v.categories.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),
         requiredFields:fields,capacityLimit:v.capacityLimit,retentionDays:v.retentionDays,queueRetentionDays:v.queueRetentionDays,kioskTimeoutSeconds:v.kioskTimeoutSeconds
       });

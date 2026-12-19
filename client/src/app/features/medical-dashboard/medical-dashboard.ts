@@ -1,11 +1,14 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { Session } from '../../core/session';
 import { Operations } from '../../core/operations';
 import { MedicalDashboard, JourneyEvent } from '../../core/models';
 @Component({selector:'app-medical-dashboard',standalone:true,imports:[DatePipe,DecimalPipe],templateUrl:'./medical-dashboard.html',styleUrl:'./medical-dashboard.css'})
 export class MedicalDashboardPage implements OnInit{
  private readonly api=inject(Operations);
- readonly date=signal(new Date(Date.now()+7200000).toISOString().slice(0,10));readonly data=signal<MedicalDashboard|null>(null);readonly history=signal<JourneyEvent[]>([]);readonly selected=signal('');readonly busy=signal(false);readonly error=signal('');
+ readonly session=inject(Session);
+ zoneOffset():string{return '+'+String((this.session.settings()?.appointmentUtcOffsetMinutes??120)/60).padStart(2,'0')+'00';}
+ readonly date=signal(new Date(Date.now()+(this.session.settings()?.appointmentUtcOffsetMinutes??120)*60000).toISOString().slice(0,10));readonly data=signal<MedicalDashboard|null>(null);readonly history=signal<JourneyEvent[]>([]);readonly selected=signal('');readonly busy=signal(false);readonly error=signal('');
  ngOnInit():void{void this.load();}
  async load():Promise<void>{if(this.busy())return;this.busy.set(true);this.error.set('');try{this.data.set(await this.api.medicalDashboard(this.date()));}catch(e){this.data.set(null);this.fail(e);}finally{this.busy.set(false);}}
  async showHistory(id:string):Promise<void>{this.selected.set(id);this.history.set([]);try{const rows=await this.api.journeyHistory(id);if(this.selected()===id)this.history.set(rows);}catch(e){this.fail(e);}}

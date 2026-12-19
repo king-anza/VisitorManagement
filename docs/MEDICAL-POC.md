@@ -14,7 +14,7 @@ Set DATA_DIR to the printed path, ensure external queue notification and biometr
 
 ## Upgrading an existing demo
 
-Back up the existing workspace first. Old settings without module flags keep corporate behaviour: Visitors, Appointments and Queue are enabled by default. Explicit switches and institution type persist across restarts; an older settings client that omits flags does not turn those modules back on. Disable modules only after resolving active bookings or tickets.
+Back up the existing workspace first. Old settings without module flags keep corporate behaviour: Visitors, Appointments and Queue are enabled by default. Explicit switches and institution type persist across restarts; an older settings client that omits flags does not turn those modules back on. Disable modules only after resolving active bookings or tickets. The appointment timezone defaults to Africa/Johannesburg. Settings also supports Lagos, Nairobi, Mauritius and UTC. These are fixed-offset scheduling zones; daylight-saving regions are not supported. Existing appointment timestamps remain in UTC. Resolve future managed bookings first because changing the zone alters the local calendar and calculation for newly available slots.
 
 ## Walkthrough
 1. Open Settings: inspect healthcare mode, branding, public demo booking and configured calendar.

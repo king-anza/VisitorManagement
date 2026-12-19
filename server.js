@@ -16,9 +16,10 @@ const biometricProvider=createBiometricProvider();
 const notificationProvider=createQueueNotificationProvider();
 const biometricVerifications=new Map();
 const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
-const defaultSettings = { institutionType: 'corporate', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], publicBookingEnabled:false, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
+const appointmentZones=Object.freeze({'Africa/Johannesburg':120,'Africa/Lagos':60,'Africa/Nairobi':180,'Indian/Mauritius':240,'UTC':0});
+const defaultSettings = { institutionType: 'corporate', appointmentTimeZone:'Africa/Johannesburg', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], publicBookingEnabled:false, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
-const publicSettings = value => ({ institutionType: value.institutionType, visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, publicBookingEnabled:value.publicBookingEnabled, brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
+const publicSettings = value => ({ institutionType: value.institutionType, appointmentTimeZone:value.appointmentTimeZone, appointmentUtcOffsetMinutes:appointmentZones[value.appointmentTimeZone], visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, publicBookingEnabled:value.publicBookingEnabled, brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
 function requireModule(key) { if(settings()[key]===false) fail(403,'This module is disabled in workspace settings.'); }
@@ -145,9 +146,10 @@ function appointment(input, previous) {
   return { ...record, expectedDeparture: null, badgeCode: null, scheduledFor, expectedEnd };
 }
 const visitValues = record => [record.name, record.company, record.email, record.phone, record.hostId, record.host, record.department, record.purpose, record.category, record.vehicle, record.destination, record.expectedDeparture, record.badgeCode, record.escortRequired, record.escortName, record.inductionAcceptedAt, record.assistanceNotes, record.notes];
-// All demo slots use South African local time (UTC+02:00, no daylight saving).
-const localDate=value=>new Date(new Date(value).getTime()+7200000).toISOString().slice(0,10);
-const localTime=(date,minutes)=>new Date(Date.parse(date+'T00:00:00+02:00')+minutes*60000).toISOString();
+// The supported institution zones use fixed UTC offsets in the demo scheduling window.
+const appointmentOffset=()=>appointmentZones[settings().appointmentTimeZone]??120;
+const localDate=value=>new Date(new Date(value).getTime()+appointmentOffset()*60000).toISOString().slice(0,10);
+const localTime=(date,minutes)=>new Date(Date.parse(date+'T00:00:00Z')+(minutes-appointmentOffset())*60000).toISOString();
 const clockMinutes=value=>Number(value.slice(0,2))*60+Number(value.slice(3));
 function slotDate(date){
   if(!validLocalDate(date))fail(400,'Select a valid appointment date.');
@@ -333,7 +335,7 @@ const server = http.createServer(async (req, res) => {
       requirePublicBooking();limitPublicBooking(req,write);
       if(route==='/api/public/booking/config'&&req.method==='GET'){
         const c=settings(),practitioners=all('SELECT id,name,consultationRoom,appointmentServices FROM employees WHERE active=1 AND bookable=1 ORDER BY name').map(row=>({id:row.id,name:row.name,room:row.consultationRoom,services:JSON.parse(row.appointmentServices)}));
-        return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:'Africa/Johannesburg'});
+        return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:c.appointmentTimeZone,utcOffsetMinutes:appointmentZones[c.appointmentTimeZone]});
       }
       if(route==='/api/public/booking/slots'&&req.method==='GET'){
         const date=url.searchParams.get('date'),service=url.searchParams.get('service'),hostId=url.searchParams.get('hostId')||'';
@@ -362,7 +364,7 @@ const server = http.createServer(async (req, res) => {
           run('INSERT INTO visitor_profiles(id,name,company,email,phone,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',profileId,name,'',emailValue,phone,at,at);
           run('INSERT INTO appointments(id,profileId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,scheduledFor,expectedEnd,createdAt,updatedAt,slotManaged,slotBuffer,bookingRequestHash,bookingPayloadHash,notificationConsentAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,profileId,...appointmentValues(record),at,at,slot.managed,slot.buffer,hash,payloadHash,input.notificationConsent===true?at:null);
           audit(null,'appointment.public_created',id,{scheduledFor,privacyAcceptedAt:at});
-          const row=get('SELECT * FROM appointments WHERE id=?',id);appointmentNotification(row,'appointment.confirmed',`Appointment confirmed for ${new Date(row.scheduledFor).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'})}. Reference ${row.id}.`);return {row,repeated:false};
+          const row=get('SELECT * FROM appointments WHERE id=?',id);appointmentNotification(row,'appointment.confirmed',`Appointment confirmed for ${new Date(row.scheduledFor).toLocaleString('en-ZA',{timeZone:settings().appointmentTimeZone})}. Reference ${row.id}.`);return {row,repeated:false};
         });
         void processQueueNotifications();return json(res,result.repeated?200:201,bookingConfirmation(result.row));
       }
@@ -497,10 +499,13 @@ const server = http.createServer(async (req, res) => {
       if(typeof publicBookingEnabled!=='boolean')fail(400,'Invalid public booking option.');
       if(publicBookingEnabled&&(institutionType!=='healthcare'||!modules.appointmentsEnabled))fail(400,'Public demo booking requires healthcare mode and appointments enabled.');
       const closureDates=closureDatesFor(input.closureDates===undefined?current.closureDates:input.closureDates);
-      const next = { institutionType, ...modules, brandMark,welcomeText,publicTheme,closureDates,publicBookingEnabled, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
+      const appointmentTimeZone=input.appointmentTimeZone??current.appointmentTimeZone;
+      if(typeof appointmentTimeZone!=='string'||!Object.hasOwn(appointmentZones,appointmentTimeZone))fail(400,'Choose a supported appointment timezone.');
+      if(appointmentTimeZone!==current.appointmentTimeZone&&get("SELECT id FROM appointments WHERE slotManaged=1 AND status='expected' AND scheduledFor>=? LIMIT 1",now()))fail(409,'Resolve future managed appointments before changing the timezone.');
+      const next = { institutionType, appointmentTimeZone, ...modules, brandMark,welcomeText,publicTheme,closureDates,publicBookingEnabled, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
-      return json(res, 200, next);
+      return json(res, 200, {...next,appointmentUtcOffsetMinutes:appointmentZones[appointmentTimeZone]});
     }
     if (route === '/api/retention/preview' && req.method === 'GET') {
       allow(user, ['admin']); const configuration = settings(), cutoff = new Date(Date.now() - configuration.retentionDays * 86400000).toISOString();
@@ -679,6 +684,7 @@ const server = http.createServer(async (req, res) => {
       return json(res,200,rows);
     }
     if (route === '/api/appointments' && req.method === 'GET') {
+      allow(user,['admin','receptionist','host']);
       const conditions = [], args = [];
       if (user.role === 'host') { conditions.push('hostId=?'); args.push(user.employeeId || ''); }
       const status = url.searchParams.get('status') || 'expected';
@@ -713,7 +719,7 @@ const server = http.createServer(async (req, res) => {
           const profile = profileFor(record, text(input, 'profileId') || previous.profileId);
           run('UPDATE appointments SET profileId=?,name=?,company=?,email=?,phone=?,hostId=?,host=?,department=?,purpose=?,category=?,vehicle=?,destination=?,escortRequired=?,escortName=?,inductionAcceptedAt=?,assistanceNotes=?,notes=?,scheduledFor=?,expectedEnd=?,slotManaged=?,slotBuffer=?,version=version+1,updatedAt=? WHERE id=?', profile.id, ...appointmentValues(record),slot.managed,slot.buffer, now(), previous.id);
           audit(user, 'appointment.updated', previous.id, { reason });
-          const changed=get('SELECT * FROM appointments WHERE id=?',previous.id);if(previous.scheduledFor!==changed.scheduledFor)appointmentNotification(changed,'appointment.rescheduled',`Appointment rescheduled to ${new Date(changed.scheduledFor).toLocaleString('en-ZA',{timeZone:'Africa/Johannesburg'})}. Reference ${changed.id}.`);
+          const changed=get('SELECT * FROM appointments WHERE id=?',previous.id);if(previous.scheduledFor!==changed.scheduledFor)appointmentNotification(changed,'appointment.rescheduled',`Appointment rescheduled to ${new Date(changed.scheduledFor).toLocaleString('en-ZA',{timeZone:settings().appointmentTimeZone})}. Reference ${changed.id}.`);
         });
         void processQueueNotifications();return json(res, 200, visible(get('SELECT * FROM appointments WHERE id=?', previous.id), user));
       }
