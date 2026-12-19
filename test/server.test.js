@@ -374,20 +374,45 @@ test('opt-in queue messages use the durable notification outbox', async () => {
 });
 
 test('opt-in appointment messages use a durable privacy-limited outbox',async()=>{
- const received=[];const provider=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));res.writeHead(received.length===3?503:200,{'Content-Type':'application/json'});res.end(JSON.stringify({reference:`appointment-${received.length}`}));});
- await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));const port=provider.address().port,f=await fixture(undefined,{QUEUE_NOTIFICATION_PROVIDER_URL:`http://127.0.0.1:${port}/messages`});
+ const received=[];let failConfirmation=false;const provider=createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));res.writeHead(failConfirmation&&received.at(-1).event==='appointment.confirmed'?503:200,{'Content-Type':'application/json'});res.end(JSON.stringify({reference:`appointment-${received.length}`}));});
+ await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));const port=provider.address().port,f=await fixture(undefined,{QUEUE_NOTIFICATION_PROVIDER_URL:`http://127.0.0.1:${port}/messages`,APPOINTMENT_VERIFICATION_KEY:Buffer.alloc(32,9).toString('base64')});
  try{
   const admin=f.client(),anonymous=f.client();await admin.setup();const configuration=(await admin.send('/api/settings')).data;await admin.send('/api/settings','PUT',{...configuration,institutionType:'healthcare',publicBookingEnabled:true,categories:[...new Set([...configuration.categories,'Patient'])]});
   const future=new Date(Date.now()+7*86400000),date=future.toISOString().slice(0,10),weekday=new Date(date+'T00:00:00Z').getUTCDay(),providerRecord=await admin.send('/api/employees','POST',{name:'Notification Provider',bookable:true,consultationRoom:'Room N',appointmentServices:['Consultation'],availability:{days:[{weekday,start:'08:00',end:'12:00',breakStart:'',breakEnd:''}],durationMinutes:30,bufferMinutes:0,capacity:1}});
   const slots=await anonymous.send('/api/public/booking/slots?'+new URLSearchParams({date,service:'Consultation',hostId:providerRecord.data.id})),requestKey=randomUUID(),payload={name:'Notification Patient',phone:'+27820000000',email:'demo@example.test',privacyAccepted:true,notificationConsent:true,hostId:providerRecord.data.id,service:'Consultation',scheduledFor:slots.data[0].scheduledFor,requestKey};
   const booked=await anonymous.send('/api/public/booking/create','POST',payload);assert.equal(booked.status,201,JSON.stringify(booked.data));
-  let deadline=Date.now()+3000;while(received.length<1&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));assert.equal(received[0].event,'appointment.confirmed');assert.equal(received[0].destination,'+27820000000');assert.ok(!JSON.stringify(received[0]).includes('Notification Patient'));assert.ok(!JSON.stringify(received[0]).includes('Consultation'));
-  const appointment=(await admin.send('/api/appointments?status=expected')).data.find(item=>item.id===booked.data.reference);const cancelled=await admin.send(`/api/appointments/${appointment.id}/cancel`,'POST',{version:appointment.version,reason:'Patient request'});assert.equal(cancelled.status,200);
-  deadline=Date.now()+3000;while(received.length<2&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));assert.deepEqual(received.map(item=>item.event),['appointment.confirmed','appointment.cancelled']);
-  const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{const stored=db.prepare('SELECT notificationConsentAt FROM appointments WHERE id=?').get(appointment.id);assert.ok(stored.notificationConsentAt);assert.equal(db.prepare("SELECT COUNT(*) count FROM appointment_notifications WHERE status='sent'").get().count,2);
-   const rebook=await anonymous.send('/api/public/booking/create','POST',{...payload,requestKey:randomUUID()});assert.equal(rebook.status,201);
-   const until=Date.now()+3000;let row;while(Date.now()<until){row=db.prepare('SELECT status,attempts,nextAttemptAt FROM appointment_notifications WHERE appointmentId=?').get(rebook.data.reference);if(row?.attempts===1)break;await new Promise(resolve=>setTimeout(resolve,25));}
-   assert.equal(row?.attempts,1);assert.equal(row.status,'pending');assert.ok(Date.parse(row.nextAttemptAt)>Date.now());}finally{db.close();}
+  assert.equal(received.length,0);
+  const verify=async(reference,key,tryWrong=false)=>{
+   const proof={reference,requestKey:key};
+   const start=await anonymous.send('/api/public/booking/verify/start','POST',proof);assert.equal(start.status,200,JSON.stringify(start.data));assert.deepEqual(start.data,{verified:false});
+   const message=received.at(-1);assert.equal(message.event,'appointment.verification');
+   const code=message.message.match(/\b\d{6}\b/)[0];
+   if(tryWrong){const denied=await anonymous.send('/api/public/booking/verify/confirm','POST',{...proof,code:code==='000000'?'000001':'000000'});assert.equal(denied.status,400);assert.equal((await anonymous.send('/api/public/booking/verify/start','POST',proof)).status,429);}
+   const confirmed=await anonymous.send('/api/public/booking/verify/confirm','POST',{...proof,code});assert.equal(confirmed.status,200,JSON.stringify(confirmed.data));assert.equal(confirmed.data.verified,true);
+  };
+  await verify(booked.data.reference,requestKey,true);
+  let deadline=Date.now()+3000;while(!received.some(x=>x.event==='appointment.confirmed')&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));
+  const confirmation=received.find(x=>x.event==='appointment.confirmed');assert.ok(confirmation);assert.equal(confirmation.destination,'+27820000000');assert.doesNotMatch(JSON.stringify(confirmation),/Notification Patient|Consultation/);
+  const appointment=(await admin.send('/api/appointments?status=expected')).data.find(item=>item.id===booked.data.reference);
+  const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{
+   const reminder=db.prepare("SELECT status,nextAttemptAt FROM appointment_notifications WHERE appointmentId=? AND event='appointment.reminder'").get(appointment.id);assert.equal(reminder.status,'pending');assert.equal(Date.parse(reminder.nextAttemptAt),Date.parse(appointment.scheduledFor)-86400000);
+   assert.equal(db.prepare('SELECT codeHash FROM appointment_contact_verification WHERE appointmentId=?').get(appointment.id).codeHash,'');
+   const rescheduled=await admin.send('/api/appointments/'+appointment.id,'PUT',{...appointment,scheduledFor:slots.data[1].scheduledFor,expectedEnd:slots.data[1].expectedEnd,reason:'Fictional time change'});assert.equal(rescheduled.status,200,JSON.stringify(rescheduled.data));
+   const updated=db.prepare("SELECT nextAttemptAt FROM appointment_notifications WHERE appointmentId=? AND event='appointment.reminder'").get(appointment.id);
+   assert.equal(Date.parse(updated.nextAttemptAt),Date.parse(rescheduled.data.scheduledFor)-86400000);
+   db.prepare("UPDATE appointment_notifications SET nextAttemptAt=? WHERE appointmentId=? AND event='appointment.reminder'").run(new Date(Date.now()-60000).toISOString(),appointment.id);
+   const refreshed=await admin.send('/api/appointments/'+appointment.id,'PUT',{...rescheduled.data,reason:'Flush fictional due reminder'});assert.equal(refreshed.status,200);
+   deadline=Date.now()+3000;while(!received.some(x=>x.event==='appointment.reminder')&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));
+   assert.ok(received.some(x=>x.event==='appointment.reminder'));
+   const cancelled=await admin.send('/api/appointments/'+appointment.id+'/cancel','POST',{version:refreshed.data.version,reason:'Fictional cancellation'});assert.equal(cancelled.status,200);
+   deadline=Date.now()+3000;while(!received.some(x=>x.event==='appointment.cancelled')&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));
+   assert.ok(received.some(x=>x.event==='appointment.cancelled'));assert.ok(received.some(x=>x.event==='appointment.rescheduled'));
+   failConfirmation=true;const nextKey=randomUUID();
+   const rebook=await anonymous.send('/api/public/booking/create','POST',{...payload,requestKey:nextKey});assert.equal(rebook.status,201);
+   await verify(rebook.data.reference,nextKey);
+   const until=Date.now()+3000;let row;while(Date.now()<until){row=db.prepare("SELECT status,attempts,nextAttemptAt FROM appointment_notifications WHERE appointmentId=? AND event='appointment.confirmed'").get(rebook.data.reference);if(row?.attempts===1)break;await new Promise(resolve=>setTimeout(resolve,25));}
+   assert.equal(row?.attempts,1);assert.equal(row.status,'pending');assert.ok(Date.parse(row.nextAttemptAt)>Date.now());
+  }finally{db.close();}
  }finally{await f.close();await new Promise(resolve=>provider.close(resolve));}
 });
 

@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { openStore } from './lib/store.js';
 import { createAuth, passwordHash, verifyPassword, publicUser, roles } from './lib/auth.js';
 import { createBiometricProvider } from './lib/biometric.js';
@@ -14,6 +14,10 @@ const { db, get, all, run, transaction, audit } = store;
 const auth = createAuth(store);
 const biometricProvider=createBiometricProvider();
 const notificationProvider=createQueueNotificationProvider();
+const appointmentVerificationKey=Buffer.from(process.env.APPOINTMENT_VERIFICATION_KEY||'','base64');
+const appointmentMessagingEnabled=()=>notificationProvider.configured&&appointmentVerificationKey.length===32;
+const appointmentDigest=(value)=>createHmac('sha256',appointmentVerificationKey).update(value).digest('hex');
+const phoneFingerprint=(id,phone)=>appointmentDigest(JSON.stringify(['phone',id,phone]));
 const biometricVerifications=new Map();
 const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
 const appointmentZones=Object.freeze({'Africa/Johannesburg':120,'Africa/Lagos':60,'Africa/Nairobi':180,'Indian/Mauritius':240,'UTC':0});
@@ -197,7 +201,7 @@ function enforceSlot(record,previous,force=false){
   return {managed:1,buffer:JSON.parse(host.availability).bufferMinutes};
 }
 function confirmationAvailable(row){return !!row&&Date.now()-Date.parse(row.createdAt)<30*60000;}
-function bookingConfirmation(row){return {reference:row.id,practitioner:row.host,service:row.purpose,scheduledFor:row.scheduledFor,expectedEnd:row.expectedEnd,room:row.destination,status:row.status};}
+function bookingConfirmation(row){return {notificationVerificationAvailable:appointmentMessagingEnabled()&&!!row.notificationConsentAt,notificationVerified:verifiedPhone(row),reference:row.id,practitioner:row.host,service:row.purpose,scheduledFor:row.scheduledFor,expectedEnd:row.expectedEnd,room:row.destination,status:row.status};}
 function requirePublicBooking(){const config=settings();if(!config.publicBookingEnabled||!config.appointmentsEnabled )fail(403,'Public demo booking is disabled. Contact reception.');}
 function limitPublicBooking(req,res,write){const key=req.socket.remoteAddress||'local',at=Date.now();for(const [k,v] of publicBookingRequests)if(v.until<=at)publicBookingRequests.delete(k);const entry=publicBookingRequests.get(key)||{until:at+60000,reads:0,writes:0};const field=write?'writes':'reads';if(++entry[field]>(write?12:120)){res.setHeader('Retry-After',Math.max(1,Math.ceil((entry.until-at)/1000)));fail(429,'Too many booking requests. Contact reception.');}publicBookingRequests.set(key,entry);}
 const appointmentValues = record => [record.name, record.company, record.email, record.phone, record.hostId, record.host, record.department, record.purpose, record.category, record.vehicle, record.destination, record.escortRequired, record.escortName, record.inductionAcceptedAt, record.assistanceNotes, record.notes, record.scheduledFor, record.expectedEnd];
@@ -259,9 +263,22 @@ function identity(value) { const normalized = String(value || '').replace(/[^a-z
 function healthcareTicketReceipt(ticket){return {id:ticket.id,ticketNumber:ticket.ticketNumber,status:ticket.status,estimatedWaitMinutes:ticket.estimatedWaitMinutes,trackingToken:ticket.trackingToken};}
 function publicTicket(row) { const { identificationHash, consentNoticeHash, trackingTokenHash, notes, requestKey, ...ticket } = row; return ticket; }
 function queueNotification(ticket,event,message){if(!notificationProvider.configured||!ticket.notificationConsentAt||!ticket.phone)return;const at=now();run('INSERT INTO queue_notifications(id,ticketId,event,destination,message,nextAttemptAt,createdAt) VALUES(?,?,?,?,?,?,?)',randomUUID(),ticket.id,event,ticket.phone,message.slice(0,500),at,at);}
-function appointmentNotification(appointment,event,message){if(!notificationProvider.configured||!appointment.notificationConsentAt||!appointment.phone)return;const at=now();run('INSERT INTO appointment_notifications(id,appointmentId,event,destination,message,nextAttemptAt,createdAt) VALUES(?,?,?,?,?,?,?)',randomUUID(),appointment.id,event,appointment.phone,message.slice(0,500),at,at);}
+function verifiedPhone(appointment){
+  if(!appointment||!appointmentMessagingEnabled()||!appointment.notificationConsentAt||!appointment.phone)return false;
+  return !!get('SELECT appointmentId FROM appointment_contact_verification WHERE appointmentId=? AND fingerprint=? AND verifiedAt IS NOT NULL',appointment.id,phoneFingerprint(appointment.id,appointment.phone));
+}
+function appointmentNotification(appointment,event,message,due=now()){
+  if(!verifiedPhone(appointment))return;
+  run('INSERT INTO appointment_notifications(id,appointmentId,event,destination,message,nextAttemptAt,createdAt) VALUES(?,?,?,?,?,?,?)',randomUUID(),appointment.id,event,appointment.phone,message.slice(0,500),due,now());
+}
+function scheduleAppointmentReminder(appointment){
+  run("DELETE FROM appointment_notifications WHERE appointmentId=? AND event='appointment.reminder' AND status='pending'",appointment.id);
+  if(appointment.status!=='expected'||Date.parse(appointment.scheduledFor)<Date.now()+60*60000)return;
+  const next=new Date(Math.max(Date.now()+1000,Date.parse(appointment.scheduledFor)-24*3600000)).toISOString();
+  appointmentNotification(appointment,'appointment.reminder','Reminder: you have an upcoming appointment. Contact reception with your reference for details.',next);
+}
 let notificationProcessing=false;
-async function processQueueNotifications(){if(notificationProcessing||!notificationProvider.configured)return;notificationProcessing=true;try{for(const table of ['queue_notifications','appointment_notifications'])for(const item of all(`SELECT * FROM ${table} WHERE status='pending' AND nextAttemptAt<=? ORDER BY createdAt LIMIT 10`,now())){try{const reference=item.ticketId||item.appointmentId,result=await notificationProvider.send({channel:'sms',destination:item.destination,message:item.message,event:item.event,reference});run(`UPDATE ${table} SET status='sent',attempts=attempts+1,providerReference=?,lastError='',sentAt=? WHERE id=?`,result.reference,now(),item.id);}catch(error){const attempts=item.attempts+1,failed=error?.permanent||attempts>=5,next=new Date(Date.now()+Math.min(60,2**attempts)*60000).toISOString();run(`UPDATE ${table} SET status=?,attempts=?,nextAttemptAt=?,lastError=? WHERE id=?`,failed?'failed':'pending',attempts,next,String(error?.message||'Delivery failed').slice(0,300),item.id);}}}finally{notificationProcessing=false;if(notificationProvider.configured&&(get("SELECT id FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? LIMIT 1",now())||get("SELECT id FROM appointment_notifications WHERE status='pending' AND nextAttemptAt<=? LIMIT 1",now())))setTimeout(()=>void processQueueNotifications(),0);}}
+async function processQueueNotifications(){if(notificationProcessing||!notificationProvider.configured)return;notificationProcessing=true;try{for(const table of ['queue_notifications','appointment_notifications'])for(const item of all(`SELECT * FROM ${table} WHERE status='pending' AND nextAttemptAt<=? ORDER BY createdAt LIMIT 10`,now())){try{if(table==='appointment_notifications'){const appointment=get('SELECT * FROM appointments WHERE id=?',item.appointmentId);if(!verifiedPhone(appointment)||appointment.phone!==item.destination||(item.event==='appointment.reminder'&&(appointment.status!=='expected'||Date.parse(appointment.scheduledFor)<=Date.now()))){run("DELETE FROM appointment_notifications WHERE id=? AND status='pending'",item.id);continue;}}const reference=item.ticketId||item.appointmentId,result=await notificationProvider.send({channel:'sms',destination:item.destination,message:item.message,event:item.event,reference});run(`UPDATE ${table} SET status='sent',attempts=attempts+1,providerReference=?,lastError='',sentAt=? WHERE id=?`,result.reference,now(),item.id);}catch(error){const attempts=item.attempts+1,failed=error?.permanent||attempts>=5,next=new Date(Date.now()+Math.min(60,2**attempts)*60000).toISOString();run(`UPDATE ${table} SET status=?,attempts=?,nextAttemptAt=?,lastError=? WHERE id=?`,failed?'failed':'pending',attempts,next,String(error?.message||'Delivery failed').slice(0,300),item.id);}}}finally{notificationProcessing=false;if(notificationProvider.configured&&(get("SELECT id FROM queue_notifications WHERE status='pending' AND nextAttemptAt<=? LIMIT 1",now())||get("SELECT id FROM appointment_notifications WHERE status='pending' AND nextAttemptAt<=? LIMIT 1",now())))setTimeout(()=>void processQueueNotifications(),0);}}
 function trackingStatus(ticket){const service=get('SELECT name,estimatedMinutes FROM queue_services WHERE id=?',ticket.serviceId);let position=0;if(ticket.status==='waiting')position=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status='waiting' AND (priority>? OR (priority=? AND checkedInAt<?))",ticket.serviceId,ticket.priority,ticket.priority,ticket.checkedInAt).count+1;const activeAhead=get("SELECT COUNT(*) count FROM queue_tickets WHERE serviceId=? AND status IN ('called','serving')",ticket.serviceId).count;return {id:ticket.id,ticketNumber:ticket.ticketNumber,service:service.name,status:ticket.status,desk:ticket.desk,position,estimatedWaitMinutes:ticket.status==='waiting'?Math.max(0,(position-1+activeAhead)*service.estimatedMinutes):0,checkedInAt:ticket.checkedInAt,calledAt:ticket.calledAt,completedAt:ticket.completedAt};}
 function createQueueTicket(input, actor = null, source = 'kiosk', linkedVisitId = null) {
   requireModule('queueEnabled');
@@ -351,7 +368,7 @@ const server = http.createServer(async (req, res) => {
       requirePublicBooking();limitPublicBooking(req,res,write);
       if(route==='/api/public/booking/config'&&req.method==='GET'){
         const c=settings(),practitioners=all('SELECT id,name,consultationRoom,appointmentServices FROM employees WHERE active=1 AND bookable=1 ORDER BY name').map(row=>({id:row.id,name:row.name,room:row.consultationRoom,services:JSON.parse(row.appointmentServices)}));
-        return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,institutionType:c.institutionType,practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:c.appointmentTimeZone,utcOffsetMinutes:appointmentZones[c.appointmentTimeZone]});
+        return json(res,200,{organisationName:c.organisationName,siteName:c.siteName,privacyNotice:c.privacyNotice,institutionType:c.institutionType,notificationVerificationAvailable:appointmentMessagingEnabled(),practitioners,today:localDate(now()),lastDate:localDate(Date.now()+90*86400000),timezone:c.appointmentTimeZone,utcOffsetMinutes:appointmentZones[c.appointmentTimeZone]});
       }
       if(route==='/api/public/booking/slots'&&req.method==='GET'){
         const date=url.searchParams.get('date'),service=url.searchParams.get('service'),hostId=url.searchParams.get('hostId')||'';
@@ -366,11 +383,42 @@ const server = http.createServer(async (req, res) => {
         if(!confirmationAvailable(row))fail(404,'A recent confirmation could not be found. Ask reception.');
         return json(res,200,bookingConfirmation(row));
       }
+      if(['/api/public/booking/verify/start','/api/public/booking/verify/confirm'].includes(route)&&req.method==='POST'){
+        if(!appointmentMessagingEnabled())fail(503,'Appointment mobile verification is unavailable.');
+        const input=await body(req),reference=text(input,'reference'),requestKey=text(input,'requestKey');
+        const appointment=get('SELECT * FROM appointments WHERE id=? AND bookingRequestHash=?',reference,createHash('sha256').update(requestKey).digest('hex'));
+        if(!confirmationAvailable(appointment)||appointment.status!=='expected'||!appointment.notificationConsentAt||!appointment.phone)fail(404,'Verification is unavailable. Ask reception.');
+        const fingerprint=phoneFingerprint(appointment.id,appointment.phone),existing=get('SELECT * FROM appointment_contact_verification WHERE appointmentId=?',appointment.id);
+        if(existing?.verifiedAt&&existing.fingerprint===fingerprint)return json(res,200,{verified:true});
+        if(route.endsWith('/start')){
+          if(existing&&Date.parse(existing.sentAt)>Date.now()-60000){res.setHeader('Retry-After','60');fail(429,'Wait before requesting another code.');}
+          const destinationHash=appointmentDigest(JSON.stringify(['destination',appointment.phone.replace(/\D/g,'')])),cutoff=new Date(Date.now()-3600000).toISOString();
+          if(get('SELECT COUNT(*) count FROM appointment_verification_attempts WHERE destinationHash=? AND attemptedAt>=?',destinationHash,cutoff).count>=3){res.setHeader('Retry-After','3600');fail(429,'Too many verification requests. Ask reception.');}
+          run('DELETE FROM appointment_verification_attempts WHERE attemptedAt<?',new Date(Date.now()-24*3600000).toISOString());
+          run('INSERT INTO appointment_verification_attempts(id,destinationHash,attemptedAt) VALUES(?,?,?)',randomUUID(),destinationHash,now());
+          const code=String(randomInt(0,1000000)).padStart(6,'0'),codeHash=appointmentDigest(JSON.stringify(['code',appointment.id,code]));
+          run('INSERT INTO appointment_contact_verification(appointmentId,fingerprint,codeHash,expiresAt,sentAt) VALUES(?,?,?,?,?) ON CONFLICT(appointmentId) DO UPDATE SET fingerprint=excluded.fingerprint,codeHash=excluded.codeHash,expiresAt=excluded.expiresAt,sentAt=excluded.sentAt,attempts=0,verifiedAt=NULL',appointment.id,fingerprint,codeHash,new Date(Date.now()+10*60000).toISOString(),now());
+          try{await notificationProvider.send({channel:'sms',destination:appointment.phone,message:'Your appointment update verification code is '+code+'. It expires in 10 minutes.',event:'appointment.verification',reference:appointment.id});}catch{fail(503,'The code could not be sent. Try again later or ask reception.');}
+          return json(res,200,{verified:false});
+        }
+        const code=text(input,'code');
+        if(!existing||existing.fingerprint!==fingerprint||Date.parse(existing.expiresAt)<=Date.now()||existing.attempts>=5||!/^\d{6}$/.test(code))fail(400,'Code is invalid or expired.');
+        run('UPDATE appointment_contact_verification SET attempts=attempts+1 WHERE appointmentId=?',appointment.id);
+        const digest=appointmentDigest(JSON.stringify(['code',appointment.id,code]));
+        if(!timingSafeEqual(Buffer.from(digest,'hex'),Buffer.from(existing.codeHash,'hex')))fail(400,'Code is invalid or expired.');
+        transaction(()=>{
+          run("UPDATE appointment_contact_verification SET verifiedAt=?,codeHash='' WHERE appointmentId=?",now(),appointment.id);
+          appointmentNotification(appointment,'appointment.confirmed','Your appointment is confirmed. Contact reception with your reference for details.');
+          scheduleAppointmentReminder(appointment);
+        });
+        void processQueueNotifications();
+        return json(res,200,{verified:true});
+      }
       if(route==='/api/public/booking/create'&&req.method==='POST'){
         const input=await body(req);requirePublicBooking();
         if(input.privacyAccepted!==true)fail(400,'Acknowledge the privacy notice.');
         if(input.notificationConsent!==undefined&&typeof input.notificationConsent!=='boolean')fail(400,'Invalid appointment notification consent.');
-        if(input.notificationConsent===true&&!notificationProvider.configured)fail(503,'Appointment notifications are not configured. You can book without mobile updates.');
+        if(input.notificationConsent===true&&!appointmentMessagingEnabled())fail(503,'Appointment notifications are not configured. You can book without mobile updates.');
         const key=text(input,'requestKey',true);if(!/^[a-f0-9-]{36}$/.test(key))fail(400,'Invalid booking request key.');
         const name=text(input,'name',true),phone=text(input,'phone',true),emailValue=email(input);
         if(!/^[+0-9 ()-]{7,25}$/.test(phone))fail(400,'Provide a valid contact number.');
@@ -388,7 +436,7 @@ const server = http.createServer(async (req, res) => {
           run('INSERT INTO visitor_profiles(id,name,company,email,phone,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',profileId,name,'',emailValue,phone,at,at);
           run('INSERT INTO appointments(id,profileId,name,company,email,phone,hostId,host,department,purpose,category,vehicle,destination,escortRequired,escortName,inductionAcceptedAt,assistanceNotes,notes,scheduledFor,expectedEnd,createdAt,updatedAt,slotManaged,slotBuffer,bookingRequestHash,bookingPayloadHash,notificationConsentAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,profileId,...appointmentValues(record),at,at,slot.managed,slot.buffer,hash,payloadHash,input.notificationConsent===true?at:null);
           audit(null,'appointment.public_created',id,{scheduledFor,privacyAcceptedAt:at});
-          const row=get('SELECT * FROM appointments WHERE id=?',id);appointmentNotification(row,'appointment.confirmed',`Appointment confirmed for ${new Date(row.scheduledFor).toLocaleString('en-ZA',{timeZone:settings().appointmentTimeZone})}. Reference ${row.id}.`);return {row,repeated:false};
+          const row=get('SELECT * FROM appointments WHERE id=?',id);return {row,repeated:false};
         });
         void processQueueNotifications();return json(res,result.repeated?200:201,bookingConfirmation(result.row));
       }
@@ -800,7 +848,9 @@ const server = http.createServer(async (req, res) => {
           const profile = profileFor(record, text(input, 'profileId') || previous.profileId);
           run('UPDATE appointments SET profileId=?,name=?,company=?,email=?,phone=?,hostId=?,host=?,department=?,purpose=?,category=?,vehicle=?,destination=?,escortRequired=?,escortName=?,inductionAcceptedAt=?,assistanceNotes=?,notes=?,scheduledFor=?,expectedEnd=?,slotManaged=?,slotBuffer=?,version=version+1,updatedAt=? WHERE id=?', profile.id, ...appointmentValues(record),slot.managed,slot.buffer, now(), previous.id);
           audit(user, 'appointment.updated', previous.id, { reason });
-          const changed=get('SELECT * FROM appointments WHERE id=?',previous.id);if(previous.scheduledFor!==changed.scheduledFor)appointmentNotification(changed,'appointment.rescheduled',`Appointment rescheduled to ${new Date(changed.scheduledFor).toLocaleString('en-ZA',{timeZone:settings().appointmentTimeZone})}. Reference ${changed.id}.`);
+          const changed=get('SELECT * FROM appointments WHERE id=?',previous.id);
+          if(previous.phone!==changed.phone){run('UPDATE appointments SET notificationConsentAt=NULL WHERE id=?',changed.id);run('DELETE FROM appointment_contact_verification WHERE appointmentId=?',changed.id);run("DELETE FROM appointment_notifications WHERE appointmentId=? AND status='pending'",changed.id);}
+          if(previous.scheduledFor!==changed.scheduledFor){appointmentNotification(changed,'appointment.rescheduled','Your appointment time changed. Contact reception with your reference for details.');scheduleAppointmentReminder(changed);}
         });
         void processQueueNotifications();return json(res, 200, visible(get('SELECT * FROM appointments WHERE id=?', previous.id), user));
       }
@@ -836,7 +886,7 @@ const server = http.createServer(async (req, res) => {
           return json(res, 201, { ...visible(get('SELECT * FROM visitors WHERE id=?', visitorId), user), ...(queueTicketNumber ? { queueTicketNumber } : {}) });
         }
         const nextStatus = appointmentMatch[3] === 'cancel' ? 'cancelled' : 'no_show', reason = text(input, 'reason', true, 300);
-        transaction(() => { run('UPDATE appointments SET status=?,version=version+1,updatedAt=? WHERE id=?', nextStatus, now(), previous.id); audit(user, `appointment.${nextStatus}`, previous.id, { reason });if(nextStatus==='cancelled')appointmentNotification(previous,'appointment.cancelled',`Appointment ${previous.id} was cancelled. Contact reception if you need another time.`); });
+        transaction(() => { run('UPDATE appointments SET status=?,version=version+1,updatedAt=? WHERE id=?', nextStatus, now(), previous.id); audit(user, `appointment.${nextStatus}`, previous.id, { reason });run("DELETE FROM appointment_notifications WHERE appointmentId=? AND event='appointment.reminder' AND status='pending'",previous.id);if(nextStatus==='cancelled')appointmentNotification(previous,'appointment.cancelled','Your appointment was cancelled. Contact reception if you need another time.'); });
         void processQueueNotifications();return json(res, 200, visible(get('SELECT * FROM appointments WHERE id=?', previous.id), user));
       }
     }

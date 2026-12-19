@@ -7,6 +7,7 @@ type Payload = Record<string, unknown>;
 export class Operations {
   private readonly api = inject(Api);
   profiles(q:string):Promise<VisitorProfile[]>{return this.api.get(`/api/visitor-profiles?${new URLSearchParams({q})}`);}
+  verifyBookingPhone(reference:string,requestKey:string,code?:string):Promise<{verified:boolean}>{return this.api.post('/api/public/booking/verify/'+(code===undefined?'start':'confirm'),{reference,requestKey,code});}
   bookingConfirmation(reference:string,requestKey:string):Promise<BookingConfirmation>{return this.api.post('/api/public/booking/lookup',{reference,requestKey});}
   bookingConfig():Promise<BookingConfig>{return this.api.get('/api/public/booking/config');}
   publicSlots(date:string,service:string,hostId:string):Promise<AppointmentSlot[]>{return this.api.get(`/api/public/booking/slots?${new URLSearchParams({date,service,hostId})}`);}

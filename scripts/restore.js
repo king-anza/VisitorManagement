@@ -20,6 +20,7 @@ export function restoreBackup(source, destination) {
     if (version >= 5) tables.push('queue_services', 'queue_counters', 'queue_tickets', 'queue_events');
     if (version >= 9) tables.push('queue_notifications');
     if (version >= 14) tables.push('appointment_notifications');
+    if (version >= 16) tables.push('appointment_contact_verification','appointment_verification_attempts');
     for (const name of tables) sourceDb.prepare(`SELECT * FROM ${name} LIMIT 0`).all();
     if (sourceDb.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Backup contains broken record relationships.');
     fs.mkdirSync(target, { recursive: true });
