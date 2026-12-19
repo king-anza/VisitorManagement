@@ -541,6 +541,10 @@ test('public and staff appointments share slot protection, closure rules and saf
  const provider=await admin.send('/api/employees','POST',{name:'Demo Provider',bookable:true,consultationRoom:'Room 1',appointmentServices:['Consultation'],availability});assert.equal(provider.status,201);
  const query=new URLSearchParams({date,service:'Consultation',hostId:provider.data.id});
  const available=await anonymous.send('/api/public/booking/slots?'+query);assert.equal(available.status,200);assert.equal(available.data.length,5);assert.ok(available.data.every(x=>!('name'in x)&&!('phone'in x)));
+ assert.deepEqual(available.data.map(slot=>slot.scheduledFor.slice(11,16)),['06:00','06:30','07:30','08:00','08:30']);
+ const yesterday=new Date(Date.now()+2*3600000-86400000).toISOString().slice(0,10);
+ const past=await anonymous.send('/api/public/booking/slots?'+new URLSearchParams({date:yesterday,service:'Consultation',hostId:provider.data.id}));
+ assert.equal(past.status,400);
  const first=available.data[0],payload={name:'Demo Patient',phone:'0123456789',privacyAccepted:true,hostId:provider.data.id,service:'Consultation',scheduledFor:first.scheduledFor,requestKey:randomUUID()};
  const simultaneous=await Promise.all([anonymous.send('/api/public/booking/create','POST',payload),anonymous.send('/api/public/booking/create','POST',{...payload,requestKey:randomUUID()})]);assert.deepEqual(simultaneous.map(x=>x.status).sort(),[201,409]);
  const winner=simultaneous.find(x=>x.status===201);assert.ok(winner.data.reference);assert.equal(winner.data.name,undefined);
@@ -548,6 +552,16 @@ test('public and staff appointments share slot protection, closure rules and saf
  const retry=await anonymous.send('/api/public/booking/create','POST',payload);assert.ok([200,409].includes(retry.status));
  const staff=await admin.send('/api/appointments','POST',{name:'Staff Demo',hostId:provider.data.id,purpose:'Consultation',category:'Patient',scheduledFor:first.scheduledFor});assert.equal(staff.status,409);
  const list=await admin.send('/api/appointments?status=all');const created=list.data.find(x=>x.id===winner.data.reference);assert.equal(created.slotManaged,1);assert.equal(created.bookingRequestHash,undefined);
+ const peer=await admin.send('/api/employees','POST',{name:'Shared Room Provider',bookable:true,consultationRoom:'room 1',appointmentServices:['Consultation'],availability});assert.equal(peer.status,201);
+ const staffInput={name:'Staff Demo',hostId:peer.data.id,purpose:'Consultation',category:'Patient'};
+ assert.equal((await admin.send('/api/appointments','POST',{...staffInput,scheduledFor:first.scheduledFor})).status,409);
+ const second=available.data[1];
+ const occupied=await admin.send('/api/appointments','POST',{...staffInput,scheduledFor:second.scheduledFor});assert.equal(occupied.status,201,JSON.stringify(occupied.data));
+ const edit=await admin.send('/api/appointments/'+created.id,'PUT',{...created,version:created.version,scheduledFor:second.scheduledFor,expectedEnd:second.expectedEnd,reason:'Demo reschedule'});
+ assert.equal(edit.status,409);
+ const after=(await admin.send('/api/appointments?status=all')).data.find(x=>x.id===created.id);
+ assert.equal(after.scheduledFor,first.scheduledFor);assert.equal(after.version,created.version);
+ assert.equal((await admin.send('/api/appointments/'+occupied.data.id+'/cancel','POST',{version:occupied.data.version,reason:'Demo cancellation'})).status,200);
  const cancelled=await admin.send('/api/appointments/'+created.id+'/cancel','POST',{version:created.version,reason:'Demo cancellation'});assert.equal(cancelled.status,200);
  assert.equal((await anonymous.send('/api/public/booking/slots?'+query)).data.length,5);
  const settings=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...settings,closureDates:[date]})).status,200);assert.deepEqual((await anonymous.send('/api/public/booking/slots?'+query)).data,[]);
