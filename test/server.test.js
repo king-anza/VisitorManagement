@@ -670,7 +670,7 @@ test('generic institution booking shares resource capacity and uses private time
  const lookup={reference:made.data.reference,requestKey};
  assert.equal((await anon.send('/api/public/booking/lookup','POST',{...lookup,requestKey:randomUUID()})).status,404);
  const confirmation=await anon.send('/api/public/booking/lookup','POST',lookup);assert.equal(confirmation.status,200);assert.equal(confirmation.data.phone,undefined);
- const staff=await admin.send('/api/appointments','POST',{name:'Fictional Staff Client',hostId:resource.data.id,purpose:'Document appointment',scheduledFor:slot.scheduledFor});assert.equal(staff.status,409);
+ const staff=await admin.send('/api/appointments','POST',{name:'Fictional Staff Client',hostId:resource.data.id,purpose:'Document appointment',category:'Guest',scheduledFor:slot.scheduledFor});assert.equal(staff.status,409,JSON.stringify(staff.data));
  const expected=(await admin.send('/api/appointments?status=expected')).data;assert.equal(expected.length,1);assert.equal(expected[0].category,'Guest');
  const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));try{db.prepare('UPDATE appointments SET createdAt=? WHERE id=?').run(new Date(Date.now()-31*60000).toISOString(),made.data.reference);}finally{db.close();}
  assert.equal((await anon.send('/api/public/booking/lookup','POST',lookup)).status,404);
