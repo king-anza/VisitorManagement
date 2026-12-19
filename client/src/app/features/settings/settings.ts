@@ -1,4 +1,4 @@
-﻿import { Component, inject, OnInit, signal } from '@angular/core';
+﻿import { ChangeDetectorRef, Component, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Employee, QueueService, InstitutionType, PublicTheme, RetentionPreview } from '../../core/models';
 import { Operations } from '../../core/operations';
@@ -8,6 +8,7 @@ import { Session } from '../../core/session';
 @Component({selector:'app-settings',standalone:true,imports:[ReactiveFormsModule],templateUrl:'./settings.html',styleUrl:'./settings.css'})
 export class Settings implements OnInit {
   private readonly api=inject(Operations);
+  private readonly changeDetector=inject(ChangeDetectorRef);
   private readonly fb=inject(FormBuilder);
   private readonly session=inject(Session);
   private readonly queueApi=inject(QueueApi);
@@ -57,7 +58,7 @@ export class Settings implements OnInit {
     if(file.type!=='image/png'||file.size>16384){this.error.set('Choose a PNG logo no larger than 16 KB.');return;}
     this.error.set('');
     const reader=new FileReader();
-    reader.onload=()=>{if(typeof reader.result==='string')this.form.controls.publicLogo.setValue(reader.result);};
+    reader.onload=()=>{if(typeof reader.result==='string')this.form.controls.publicLogo.setValue(reader.result);this.changeDetector.markForCheck();};
     reader.onerror=()=>this.error.set('Unable to read the logo file.');
     reader.readAsDataURL(file);
   }
