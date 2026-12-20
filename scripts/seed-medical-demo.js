@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {inspectFictionalWorkspace} from './inspect-workspace-boundary.js';
 import {restoreBackup} from './restore.js';
 const verify=process.argv.includes('--verify');
 if(process.argv.slice(2).some(x=>x!=='--verify'))throw new Error('Existing directories cannot be selected.');
@@ -77,6 +78,13 @@ try{
    }finally{restored.close();original.close();}
  }
  await writeFile(path.join(dir,'FICTIONAL-DEMO.txt'),'Fictional demonstration only.\n',{flag:'wx'});
+ if(verify){
+   assert.throws(()=>inspectFictionalWorkspace(root),/fictional demo seed/);
+   const inventory=inspectFictionalWorkspace(dir);
+   assert.equal(inventory.counts.appointments,2);assert.equal(inventory.counts.visitors,2);
+   assert.equal(inventory.relationshipErrors,0);assert.equal(inventory.ownershipAssigned,false);
+   assert.doesNotMatch(JSON.stringify(inventory),/Fictional Patient|demo\.admin|medical-demo-runs/);
+ }
  console.log('Demo journey verified: booking, arrival, walk-in, assessment, consultation, practitioner scope, checkout.');
  if(!verify){console.log('DATA_DIR='+dir);console.log('Accounts: demo.admin and demo.practitioner (use your configured passwords).');console.log('Expected booking reference: '+expected.reference);}
 }finally{
