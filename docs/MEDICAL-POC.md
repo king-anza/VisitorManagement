@@ -77,6 +77,14 @@ Disabled by default. Only in an authorised test environment, configure the isola
 
 A workspace administrator can opt in for an account with the existing Host role and an active bookable employee. The account opens My consultations only and cannot access corporate visitor registers, the directory, queue administration or other workspace APIs. Existing Host accounts are unchanged unless you set the option; saving an account revokes its current sessions. This is role scoping inside one workspace, not tenant or site isolation.
 
+## Controlled retention rehearsal
+
+Patient appointment anonymisation is off by default and is never part of the automated visitor-retention job. For a disposable fictional pilot only, set `PATIENT_RETENTION_PILOT_ENABLED=1` and use Settings → Safety and privacy → Anonymise eligible patient appointments. An administrator must explicitly confirm appointment scope. Verify eligibility in the preview first; future bookings, recently closed appointments and arrived patients without completed checkout are excluded. The app keeps counts and workflow dates but removes direct identifiers, private notes, receipt tokens, pending messages and contact-verification records. A shared profile stays readable when another eligible active record still uses it. Confirm backup expiry, preservation requirements and correction/access policy with the owner before any real use.
+
+## Workspace boundary
+
+Use separate disposable data directories and processes for separate fictional institutions. The automated regression verifies that each workspace lists and exports only its own records. This is process-level separation, not shared multi-tenant operation. A future multi-tenant migration needs approved data ownership, tenant and site membership, query and job scoping, and separate backup and incident rules.
+
 ## Deployment gates
 The server binds to loopback and rejects non-local Host/Origin headers. Public HTTPS is not deployed. Before hosting, configure and verify TLS, allowed origins, secure session cookies, authenticated staff access, network restrictions, persistent protected storage, backup restoration, health monitoring, provider secrets, rollback and load testing. Keep real notifications disabled pending verified contact ownership, consent and durable appointment delivery controls. Consult the institution about applicable POPIA and healthcare confidentiality obligations.
 

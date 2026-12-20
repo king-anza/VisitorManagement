@@ -76,6 +76,12 @@ export class Settings implements OnInit {
       this.session.settings.set(saved);this.message.set('Workspace settings saved.');await this.load();
     }catch(e){this.fail(e);}finally{this.busy.set(false);}
   }
+  async runAppointmentRetention():Promise<void>{
+    if(!this.retention()?.patientRetentionPilotEnabled||!confirm('Anonymise eligible historical patient appointments? Use only after retention policy and backups have been reviewed.'))return;
+    this.busy.set(true);this.error.set('');
+    try{const result=await this.api.runAppointmentRetention();this.message.set(result.anonymized+' historical appointments anonymised.');await this.load();}
+    catch(e){this.fail(e);}finally{this.busy.set(false);}
+  }
   async runRetention():Promise<void>{
     if(!confirm('Permanently anonymise all eligible completed visitor records?'))return;
     this.busy.set(true);

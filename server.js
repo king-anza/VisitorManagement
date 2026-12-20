@@ -319,13 +319,41 @@ function createQueueTicket(input, actor = null, source = 'kiosk', linkedVisitId 
   if (linkedVisitId) issue(); else transaction(issue);
   return {...publicTicket(get('SELECT * FROM queue_tickets WHERE id=?', id)),trackingToken};
 }
+const patientRetentionPilotEnabled=process.env.PATIENT_RETENTION_PILOT_ENABLED==='1';
+function eligiblePatientAppointments(cutoff){
+  return all(`SELECT a.id,a.profileId FROM appointments a LEFT JOIN visitors v ON v.id=a.visitorId
+    WHERE a.category='Patient' AND a.anonymizedAt IS NULL AND a.scheduledFor<?
+      AND ((a.status IN ('cancelled','no_show') AND a.updatedAt<?)
+        OR (a.status='arrived' AND v.checkedOut<? AND NOT EXISTS
+          (SELECT id FROM queue_tickets WHERE visitorId=v.id AND status IN ('waiting','called','serving'))))
+    ORDER BY a.scheduledFor,a.id`,cutoff,cutoff,cutoff);
+}
+function scrubUnusedVisitorProfile(profileId,at){
+  if(!profileId||get('SELECT id FROM visitors WHERE profileId=? AND anonymizedAt IS NULL LIMIT 1',profileId)||get('SELECT id FROM appointments WHERE profileId=? AND anonymizedAt IS NULL LIMIT 1',profileId))return;
+  run("UPDATE visitor_profiles SET name='Anonymised visitor',company='',email='',phone='',anonymizedAt=?,version=version+1,updatedAt=? WHERE id=? AND anonymizedAt IS NULL",at,at,profileId);
+}
+function applyPatientRetention(actor){
+  const cutoff=new Date(Date.now()-settings().retentionDays*86400000).toISOString(),at=now();
+  return transaction(()=>{
+    const rows=eligiblePatientAppointments(cutoff);
+    for(const row of rows){
+      run('DELETE FROM appointment_notifications WHERE appointmentId=?',row.id);
+      run('DELETE FROM appointment_contact_verification WHERE appointmentId=?',row.id);
+      // Preserve appointment IDs, workflow history and aggregate reporting; discard customer-contact and receipt data.
+      run("UPDATE appointments SET profileId=NULL,name='Anonymised appointment',company='',email='',phone='',vehicle='',escortName='',assistanceNotes='',notes='',bookingRequestHash=NULL,bookingPayloadHash=NULL,notificationConsentAt=NULL,anonymizedAt=?,updatedAt=?,version=version+1 WHERE id=?",at,at,row.id);
+    }
+    for(const profileId of new Set(rows.map(row=>row.profileId)))scrubUnusedVisitorProfile(profileId,at);
+    audit(actor,'retention.appointments_applied','',{count:rows.length,cutoff});
+    return {anonymized:rows.length,cutoff};
+  });
+}
 function applyRetention(actor = null, kind = 'manual') {
   const configuration = settings(), cutoff = new Date(Date.now() - configuration.retentionDays * 86400000).toISOString(), ids = all('SELECT id,profileId FROM visitors WHERE checkedOut IS NOT NULL AND checkedOut<? AND anonymizedAt IS NULL', cutoff), at = now();
   const queueCutoff = new Date(Date.now() - configuration.queueRetentionDays * 86400000).toISOString();
   const queueIds = all("SELECT id FROM queue_tickets WHERE completedAt IS NOT NULL AND completedAt<? AND anonymizedAt IS NULL", queueCutoff);
   transaction(() => {
     for (const row of ids) run("UPDATE visitors SET name='Anonymised visitor',company='',email='',phone='',vehicle='',badgeCode=NULL,escortName='',assistanceNotes='',notes='',anonymizedAt=?,version=version+1 WHERE id=?", at, row.id);
-    for (const profileId of [...new Set(ids.map(row => row.profileId).filter(Boolean))]) if (!get('SELECT id FROM visitors WHERE profileId=? AND anonymizedAt IS NULL LIMIT 1', profileId)) run("UPDATE visitor_profiles SET name='Anonymised visitor',company='',email='',phone='',anonymizedAt=?,version=version+1,updatedAt=? WHERE id=?", at, at, profileId);
+    for (const profileId of new Set(ids.map(row=>row.profileId)))scrubUnusedVisitorProfile(profileId,at);
     for (const row of queueIds){run('DELETE FROM queue_notifications WHERE ticketId=?',row.id);run("UPDATE queue_tickets SET name='Anonymised queue visitor',phone='',identificationHash=NULL,identificationLast4='',notificationConsentAt=NULL,consentReceiptId=NULL,consentNoticeHash=NULL,trackingTokenHash=NULL,anonymizedAt=?,version=version+1 WHERE id=?", at, row.id);}
     run("INSERT INTO metadata(key,value) VALUES('last-retention-run',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", at);
     audit(actor, 'retention.applied', '', { count: ids.length, queueCount: queueIds.length, cutoff, queueCutoff, retentionDays: configuration.retentionDays, queueRetentionDays: configuration.queueRetentionDays, kind });
@@ -632,7 +660,14 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/retention/preview' && req.method === 'GET') {
       allow(user, ['admin']); const configuration = settings(), cutoff = new Date(Date.now() - configuration.retentionDays * 86400000).toISOString();
       const queueCutoff=new Date(Date.now()-configuration.queueRetentionDays*86400000).toISOString();
-      return json(res, 200, { retentionDays: configuration.retentionDays, queueRetentionDays:configuration.queueRetentionDays, cutoff, queueCutoff, appointmentReviewCount:get("SELECT COUNT(*) count FROM appointments WHERE category='Patient' AND status IN ('cancelled','no_show','arrived') AND scheduledFor<?",cutoff).count, visits: get('SELECT COUNT(*) AS count FROM visitors WHERE checkedOut IS NOT NULL AND checkedOut<? AND anonymizedAt IS NULL', cutoff).count, queueTickets:get("SELECT COUNT(*) count FROM queue_tickets WHERE completedAt IS NOT NULL AND completedAt<? AND anonymizedAt IS NULL",queueCutoff).count });
+      return json(res, 200, { retentionDays: configuration.retentionDays, queueRetentionDays:configuration.queueRetentionDays, cutoff, queueCutoff, appointmentReviewCount:eligiblePatientAppointments(cutoff).length,patientRetentionPilotEnabled, visits: get('SELECT COUNT(*) AS count FROM visitors WHERE checkedOut IS NOT NULL AND checkedOut<? AND anonymizedAt IS NULL', cutoff).count, queueTickets:get("SELECT COUNT(*) count FROM queue_tickets WHERE completedAt IS NOT NULL AND completedAt<? AND anonymizedAt IS NULL",queueCutoff).count });
+    }
+    if(route==='/api/retention/appointments/run'&&req.method==='POST'){
+      allow(user,['admin']);
+      if(!patientRetentionPilotEnabled)fail(403,'Appointment anonymisation is disabled.');
+      const input=await body(req);
+      if(input.confirm!==true||input.scope!=='patient-appointments')fail(400,'Explicit appointment-scope confirmation is required.');
+      return json(res,200,applyPatientRetention(user));
     }
     if (route === '/api/retention/run' && req.method === 'POST') {
       allow(user, ['admin']); const input = await body(req); if (input.confirm !== true) fail(400, 'Explicit confirmation is required.');

@@ -39,5 +39,6 @@ export class Operations {
   settings():Promise<PublicSettings>{return this.api.get('/api/settings');}
   saveSettings(value:Payload):Promise<PublicSettings>{return this.api.put('/api/settings',value);}
   retention():Promise<RetentionPreview>{return this.api.get('/api/retention/preview');}
+  runAppointmentRetention():Promise<{anonymized:number}>{return this.api.post('/api/retention/appointments/run',{confirm:true,scope:'patient-appointments'});}
   runRetention():Promise<{anonymized:number}>{return this.api.post('/api/retention/run',{confirm:true});}
 }

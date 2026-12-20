@@ -704,6 +704,56 @@ test('generic institution booking shares resource capacity and uses private time
  }finally{await f.close();}
 });
 
+test('patient retention pilot requires opt-in and scrubs only eligible records while preserving a shared active profile',async()=>{
+ const f=await fixture(undefined,{PATIENT_RETENTION_PILOT_ENABLED:'1'}),disabled=await fixture(undefined,{PATIENT_RETENTION_PILOT_ENABLED:''});
+ try{
+ const admin=f.client(),off=disabled.client();await admin.setup();await off.setup();
+ const request={confirm:true,scope:'patient-appointments'};
+ assert.equal((await off.send('/api/retention/appointments/run','POST',request)).status,403);
+ assert.equal((await f.client().send('/api/retention/appointments/run','POST',request)).status,401);
+ assert.equal((await admin.send('/api/retention/appointments/run','POST',{confirm:true})).status,400);
+ const settings=(await admin.send('/api/settings')).data;
+ assert.equal((await admin.send('/api/settings','PUT',{...settings,institutionType:'healthcare',retentionDays:30})).status,200);
+ const host=await employee(admin,'Fictional Intake Host'),contact={name:'Fictional Patient Retention',email:'retention@example.test',phone:'0100000000',hostId:host.id,category:'Patient',purpose:'Consultation'};
+ const at=(days)=>new Date(Date.now()+days*86400000).toISOString();
+ const book=async(days)=>{const result=await admin.send('/api/appointments','POST',{...contact,scheduledFor:at(days),notes:'Fictional note'});assert.equal(result.status,201,JSON.stringify(result.data));return result.data;};
+ const old=await book(-45),active=await book(7),recent=await book(-1);assert.equal(old.profileId,active.profileId);
+ const visitorRecord=await visitor(admin,host.id,{...contact});
+ const db=new DatabaseSync(path.join(f.dir,'visitors.sqlite'));
+ try{
+   db.prepare("UPDATE appointments SET status='cancelled',updatedAt=? WHERE id=?").run(at(-44),old.id);
+   db.prepare("UPDATE appointments SET status='cancelled',updatedAt=? WHERE id=?").run(at(-1),recent.id);
+   db.prepare('UPDATE visitors SET checkedIn=?,checkedOut=? WHERE id=?').run(at(-45),at(-44),visitorRecord.id);
+   const preview=await admin.send('/api/retention/preview');assert.equal(preview.data.appointmentReviewCount,1);assert.equal(preview.data.patientRetentionPilotEnabled,true);
+   assert.equal((await admin.send('/api/retention/run','POST',{confirm:true})).status,200);
+   const lookup=()=>db.prepare('SELECT name,email FROM visitor_profiles WHERE id=?').get(active.profileId);
+   assert.equal(lookup().email,contact.email);
+   const applied=await admin.send('/api/retention/appointments/run','POST',request);assert.equal(applied.status,200,JSON.stringify(applied.data));assert.equal(applied.data.anonymized,1);
+   const rows=db.prepare('SELECT * FROM appointments ORDER BY scheduledFor').all(),archived=rows.find(row=>row.id===old.id);assert.ok(archived.anonymizedAt);assert.equal(archived.name,'Anonymised appointment');assert.equal(archived.notes,'');assert.equal(archived.phone,'');assert.equal(archived.profileId,null);
+   for(const id of [active.id,recent.id])assert.equal(rows.find(row=>row.id===id).email,contact.email);
+   assert.equal(lookup().email,contact.email);
+   assert.equal((await admin.send('/api/retention/appointments/run','POST',request)).data.anonymized,0);
+   const audit=(await admin.send('/api/audit')).data.items;assert.ok(audit.some(row=>row.action==='retention.appointments_applied'));assert.doesNotMatch(JSON.stringify(audit.filter(row=>row.action==='retention.appointments_applied')),/retention@example.test|Fictional Patient Retention/);
+ }finally{db.close();}
+ }finally{await disabled.close();await f.close();}
+});
+
+test('independent disposable workspaces keep sessions, visitors and exported reports separate',async()=>{
+ const a=await fixture(),b=await fixture();try{
+ const adminA=a.client(),adminB=b.client();await adminA.setup();await adminB.setup();
+ const hostA=await employee(adminA,'Fictional Site A Staff'),hostB=await employee(adminB,'Fictional Site B Staff');
+ const loginA=await adminA.send('/api/auth/login','POST',{username:'admin',password});assert.equal(loginA.status,200);
+ const cookie=loginA.headers.get('set-cookie').split(';')[0];assert.equal((await b.client().send('/api/visitors','GET',undefined,{Cookie:cookie})).status,401);
+ const pulses=await Promise.all(Array.from({length:16},(_,i)=>(i%2?a:b).client().send('/api/health')));assert.ok(pulses.every(p=>p.status===200&&p.data.status==='ok'));
+ const visitA=await visitor(adminA,hostA.id,{name:'Fictional Site A Visitor'});await visitor(adminB,hostB.id,{name:'Fictional Site B Visitor'});
+ assert.equal((await adminB.send('/api/visitors/'+visitA.id)).status,404);
+ const listA=(await adminA.send('/api/visitors')).data, listB=(await adminB.send('/api/visitors')).data;
+ assert.deepEqual(listA.items.map(x=>x.name),['Fictional Site A Visitor']);
+ assert.deepEqual(listB.items.map(x=>x.name),['Fictional Site B Visitor']);
+ const exported=await adminB.send('/api/visitors/export');assert.equal(exported.status,200);assert.doesNotMatch(exported.data.toString('utf8'),/Fictional Site A Visitor/);
+ }finally{await b.close();await a.close();}
+});
+
 test('practitioner-only host permission denies corporate workspace APIs without changing regular hosts',async()=>{
  const f=await fixture();try{
  const admin=f.client();await admin.setup();const config=(await admin.send('/api/settings')).data;assert.equal((await admin.send('/api/settings','PUT',{...config,institutionType:'healthcare'})).status,200);
