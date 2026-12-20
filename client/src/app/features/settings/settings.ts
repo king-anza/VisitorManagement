@@ -13,6 +13,7 @@ export class Settings implements OnInit {
   private readonly session=inject(Session);
   private readonly queueApi=inject(QueueApi);
   readonly hosts=signal<Employee[]>([]);readonly services=signal<QueueService[]>([]);
+  readonly workspaceEntitlements=signal<string[]|null>(null);
   readonly retention=signal<RetentionPreview|null>(null);
   readonly error=signal('');
   readonly message=signal('');
@@ -38,6 +39,7 @@ export class Settings implements OnInit {
   async load():Promise<void>{
     try{
       const [s,r,hosts,services]=await Promise.all([this.api.settings(),this.api.retention(),this.api.employees().catch(()=>[]),this.queueApi.services().catch(()=>[])]);
+      this.workspaceEntitlements.set(s.workspaceEntitlements||null);
       this.hosts.set(hosts.filter(h=>h.active));this.services.set(services.filter(q=>q.active));
       const required=new Set(s.requiredFields);
       this.form.reset({
@@ -51,6 +53,7 @@ export class Settings implements OnInit {
       this.retention.set(r);
     }catch(e){this.fail(e);}
   }
+  available(feature:string):boolean{return this.workspaceEntitlements()?.includes(feature)??true;}
   readLogo(event:Event):void{
     const input=event.target as HTMLInputElement,file=input.files?.[0];
     if(!file)return;

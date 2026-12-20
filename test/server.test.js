@@ -15,7 +15,7 @@ async function fixture(legacy, extraEnv={}) {
   if (legacy) await writeFile(path.join(dir, 'visitors.json'), JSON.stringify(legacy));
   let child, base;
   async function start(dataDirectory = dir) {
-    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, QUEUE_NOTIFICATION_PROVIDER_URL:'', QUEUE_NOTIFICATION_PROVIDER_API_KEY:'', ...extraEnv, PORT: '0', DATA_DIR: dataDirectory }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, QUEUE_NOTIFICATION_PROVIDER_URL:'', QUEUE_NOTIFICATION_PROVIDER_API_KEY:'', WORKSPACE_ENTITLEMENTS:'', ...extraEnv, PORT: '0', DATA_DIR: dataDirectory }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     base = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Server start timeout')), 10000);
       let errors = '';
@@ -701,6 +701,25 @@ test('generic institution booking shares resource capacity and uses private time
  assert.equal((await anon.send('/api/public/booking/lookup','POST',lookup)).status,404);
  assert.equal((await anon.send('/api/public/booking/create','POST',body)).status,409);
  assert.equal((await admin.send('/api/appointments?status=expected')).data.length,1);
+ }finally{await f.close();}
+});
+
+test('deployment capability caps block disabled features without changing saved workspace preferences',async()=>{
+ const f=await fixture(undefined,{WORKSPACE_ENTITLEMENTS:'appointments'});
+ try{
+ const admin=f.client(),anon=f.client();await admin.setup();
+ const prefs=(await admin.send('/api/settings')).data;assert.equal(prefs.visitorsEnabled,true);assert.equal(prefs.queueEnabled,true);
+ assert.deepEqual(prefs.workspaceEntitlements,['appointments']);
+ const session=(await admin.send('/api/auth/session')).data.settings;
+ assert.equal(session.visitorsEnabled,false);assert.equal(session.queueEnabled,false);assert.equal(session.appointmentsEnabled,true);
+ assert.equal((await admin.send('/api/visitors')).status,403);
+ assert.equal((await admin.send('/api/queue/services')).status,403);
+ assert.equal((await anon.send('/api/kiosk/config')).status,403);
+ assert.equal((await admin.send('/api/appointments')).status,200);
+ assert.equal((await admin.send('/api/settings','PUT',{...prefs,publicBookingEnabled:true})).status,403);
+ const updated=await admin.send('/api/settings','PUT',{...prefs,welcomeText:'Fictional limited workspace',workspaceEntitlements:['visitors','queues']});
+ assert.equal(updated.status,200);assert.deepEqual(updated.data.workspaceEntitlements,['appointments']);assert.equal(updated.data.visitorsEnabled,false);
+ const unchanged=(await admin.send('/api/settings')).data;assert.equal(unchanged.visitorsEnabled,true);assert.equal(unchanged.welcomeText,'Fictional limited workspace');
  }finally{await f.close();}
 });
 

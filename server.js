@@ -6,6 +6,7 @@ import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from '
 import { openStore } from './lib/store.js';
 import { createAuth, passwordHash, verifyPassword, publicUser, roles } from './lib/auth.js';
 import { createBiometricProvider } from './lib/biometric.js';
+import { readWorkspaceEntitlements, effectiveWorkspaceModule } from './lib/workspace-entitlements.js';
 import { createQueueNotificationProvider } from './lib/queue-notifications.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -21,12 +22,14 @@ const phoneFingerprint=(id,phone)=>appointmentDigest(JSON.stringify(['phone',id,
 const biometricVerifications=new Map();
 const institutionTypes = ['corporate','healthcare','government','banking','education','other'];
 const appointmentZones=Object.freeze({'Africa/Johannesburg':120,'Africa/Lagos':60,'Africa/Nairobi':180,'Indian/Mauritius':240,'UTC':0});
+const workspaceEntitlements=readWorkspaceEntitlements(process.env.WORKSPACE_ENTITLEMENTS);
+const configuredModule=(module,config=settings())=>effectiveWorkspaceModule(module,config,workspaceEntitlements);
 const defaultSettings = { institutionType: 'corporate', appointmentTimeZone:'Africa/Johannesburg',publicLogo:'',publicDeskLabel:'Reception',kioskWalkInHostId:'',kioskWalkInQueueId:'',kioskAppointmentQueueId:'', visitorsEnabled:true, appointmentsEnabled:true, queueEnabled:true, brandMark:'w.', welcomeText:'', publicTheme:'classic', closureDates:[], publicBookingEnabled:false, organisationName: 'Welcome', siteName: 'Main reception', privacyNotice: 'Your details are collected to manage this visit and site safety.', biometricNotice: 'Biometric verification is optional. You may choose manual assistance instead.', categories: ['Visitor', 'Client', 'Contractor', 'Interviewee', 'Delivery', 'Personal'], requiredFields: [], retentionDays: 365, queueRetentionDays: 90, kioskTimeoutSeconds:120, capacityLimit: 250 };
 function settings() { try { return { ...defaultSettings, ...JSON.parse(get("SELECT value FROM metadata WHERE key='app-settings'")?.value || '{}') }; } catch { return { ...defaultSettings }; } }
-const publicSettings = value => ({ institutionType: value.institutionType, appointmentTimeZone:value.appointmentTimeZone, appointmentUtcOffsetMinutes:appointmentZones[value.appointmentTimeZone], visitorsEnabled:value.visitorsEnabled, appointmentsEnabled:value.appointmentsEnabled, queueEnabled:value.queueEnabled, publicBookingEnabled:value.publicBookingEnabled, brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
+const publicSettings = value => ({ institutionType: value.institutionType, appointmentTimeZone:value.appointmentTimeZone, appointmentUtcOffsetMinutes:appointmentZones[value.appointmentTimeZone], visitorsEnabled:configuredModule('visitorsEnabled',value), appointmentsEnabled:configuredModule('appointmentsEnabled',value), queueEnabled:configuredModule('queueEnabled',value), publicBookingEnabled:configuredModule('publicBookingEnabled',value), brandMark:value.brandMark, welcomeText:value.welcomeText, publicTheme:value.publicTheme, organisationName: value.organisationName, siteName: value.siteName, privacyNotice: value.privacyNotice, categories: value.categories, requiredFields: value.requiredFields, capacityLimit: value.capacityLimit });
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
-function requireModule(key) { if(settings()[key]===false) fail(403,'This module is disabled in workspace settings.'); }
+function requireModule(key) { if(!configuredModule(key))fail(403,'This module is disabled in workspace settings or not enabled for this workspace.'); }
 const allow = (user, permitted) => { if (!permitted.includes(user.role)) fail(403, 'Your role does not permit this action.'); };
 const operators = ['admin', 'receptionist'];
 const queueOperators = ['admin', 'receptionist', 'security'];
@@ -191,7 +194,7 @@ function enforceSlot(record,previous,force=false){
   requireModule('appointmentsEnabled');
   const host=get('SELECT * FROM employees WHERE id=?',record.hostId);
   const config=settings();
-  const managed=force||!!previous?.slotManaged||((config.institutionType==='healthcare'||config.publicBookingEnabled)&&!!host?.bookable);
+  const managed=force||!!previous?.slotManaged||((config.institutionType==='healthcare'||configuredModule('publicBookingEnabled',config))&&!!host?.bookable);
   if(!managed)return {managed:0,buffer:0};
   if(!host?.active||!host.bookable||!JSON.parse(host.appointmentServices).includes(record.purpose))fail(400,'Select a bookable practitioner and assigned appointment service.');
   const slot=slotsFor(host,localDate(record.scheduledFor),previous?.id||'').find(x=>x.scheduledFor===record.scheduledFor);
@@ -202,7 +205,7 @@ function enforceSlot(record,previous,force=false){
 }
 function confirmationAvailable(row){return !!row&&Date.now()-Date.parse(row.createdAt)<30*60000;}
 function bookingConfirmation(row){return {notificationVerificationAvailable:appointmentMessagingEnabled()&&!!row.notificationConsentAt,notificationVerified:verifiedPhone(row),reference:row.id,practitioner:row.host,service:row.purpose,scheduledFor:row.scheduledFor,expectedEnd:row.expectedEnd,room:row.destination,status:row.status};}
-function requirePublicBooking(){const config=settings();if(!config.publicBookingEnabled||!config.appointmentsEnabled )fail(403,'Public demo booking is disabled. Contact reception.');}
+function requirePublicBooking(){const config=settings();if(!configuredModule('publicBookingEnabled',config))fail(403,'Public demo booking is disabled. Contact reception.');}
 function limitPublicBooking(req,res,write){const key=req.socket.remoteAddress||'local',at=Date.now();for(const [k,v] of publicBookingRequests)if(v.until<=at)publicBookingRequests.delete(k);const entry=publicBookingRequests.get(key)||{until:at+60000,reads:0,writes:0};const field=write?'writes':'reads';if(++entry[field]>(write?12:120)){res.setHeader('Retry-After',Math.max(1,Math.ceil((entry.until-at)/1000)));fail(429,'Too many booking requests. Contact reception.');}publicBookingRequests.set(key,entry);}
 const appointmentValues = record => [record.name, record.company, record.email, record.phone, record.hostId, record.host, record.department, record.purpose, record.category, record.vehicle, record.destination, record.escortRequired, record.escortName, record.inductionAcceptedAt, record.assistanceNotes, record.notes, record.scheduledFor, record.expectedEnd];
 function visible(record, user) {
@@ -606,11 +609,11 @@ const server = http.createServer(async (req, res) => {
         backupFreshWithin24Hours:age!==null&&age<24,
         lastBackupAgeHours:age,lastRetentionAgeHours:ageHours(lastRetention),
         notificationProviderConfigured:notificationProvider.configured,
-        publicDemoBookingEnabled:config.publicBookingEnabled,
+        publicDemoBookingEnabled:configuredModule('publicBookingEnabled',config),
         kioskRoutingConfigured:!!(config.kioskWalkInHostId&&config.kioskWalkInQueueId&&config.kioskAppointmentQueueId)
       },outbox:{pending:dispatch.pending-(dispatch.failed||0),failed:dispatch.failed||0},productionReady:false});
     }
-    if (route === '/api/settings' && req.method === 'GET') { allow(user, ['admin']); return json(res, 200, settings()); }
+    if (route === '/api/settings' && req.method === 'GET') { allow(user, ['admin']); return json(res, 200, {...settings(),workspaceEntitlements}); }
     if (route === '/api/settings' && req.method === 'PUT') {
       allow(user, ['admin']); const input = await body(req), current = settings();
       const organisationName = text(input, 'organisationName', true), siteName = text(input, 'siteName', true), privacyNotice = text(input, 'privacyNotice', true, 1000), biometricNotice = input.biometricNotice === undefined ? current.biometricNotice : text(input, 'biometricNotice', true, 1000);
@@ -628,6 +631,7 @@ const server = http.createServer(async (req, res) => {
       for (const key of ['visitorsEnabled','appointmentsEnabled','queueEnabled']) {
         modules[key]=input[key]===undefined?current[key]:input[key];
         if(typeof modules[key]!=='boolean')fail(400,'Invalid module setting.');
+        if(modules[key]&&!current[key]&&!configuredModule(key,{...current,[key]:true}))fail(403,'This module is not available for this workspace.');
       }
       if (!modules.queueEnabled && get("SELECT id FROM queue_tickets WHERE status IN ('waiting','called','serving') LIMIT 1")) fail(409,'Complete or cancel active tickets before disabling queues.');
       if (!modules.appointmentsEnabled && get("SELECT id FROM appointments WHERE status='expected' LIMIT 1")) fail(409,'Resolve expected appointments before disabling appointments.');
@@ -639,6 +643,7 @@ const server = http.createServer(async (req, res) => {
       const publicBookingEnabled=input.publicBookingEnabled===undefined?current.publicBookingEnabled:input.publicBookingEnabled;
       if(typeof publicBookingEnabled!=='boolean')fail(400,'Invalid public booking option.');
       if(publicBookingEnabled&&(!modules.appointmentsEnabled))fail(400,'Public demo booking requires appointments to be enabled.');
+      if(publicBookingEnabled&&!current.publicBookingEnabled&&!configuredModule('publicBookingEnabled',{...current,...modules,publicBookingEnabled}))fail(403,'Public booking is not available for this workspace.');
       const closureDates=closureDatesFor(input.closureDates===undefined?current.closureDates:input.closureDates);
       const appointmentTimeZone=input.appointmentTimeZone??current.appointmentTimeZone;
       if(typeof appointmentTimeZone!=='string'||!Object.hasOwn(appointmentZones,appointmentTimeZone))fail(400,'Choose a supported appointment timezone.');
@@ -655,7 +660,7 @@ const server = http.createServer(async (req, res) => {
       const next = { institutionType, appointmentTimeZone, publicLogo, publicDeskLabel, kioskWalkInHostId,kioskWalkInQueueId,kioskAppointmentQueueId,...modules, brandMark,welcomeText,publicTheme,closureDates,publicBookingEnabled, organisationName, siteName, privacyNotice, biometricNotice, categories, requiredFields: [...new Set(input.requiredFields)], retentionDays: input.retentionDays, queueRetentionDays, kioskTimeoutSeconds, capacityLimit: input.capacityLimit };
       run("INSERT INTO metadata(key,value) VALUES('app-settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(next));
       audit(user, 'settings.updated', '', { fields: Object.keys(next).filter(field => JSON.stringify(next[field]) !== JSON.stringify(current[field])) });
-      return json(res, 200, {...next,appointmentUtcOffsetMinutes:appointmentZones[appointmentTimeZone]});
+      return json(res, 200, {...next,...publicSettings(next),workspaceEntitlements});
     }
     if (route === '/api/retention/preview' && req.method === 'GET') {
       allow(user, ['admin']); const configuration = settings(), cutoff = new Date(Date.now() - configuration.retentionDays * 86400000).toISOString();
