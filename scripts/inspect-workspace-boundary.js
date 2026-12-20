@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {validateFictionalWorkspacePlan} from '../lib/workspace-plan.js';
 import { SCHEMA_VERSION } from '../lib/store.js';
 
 const markerText='Fictional demonstration only.\n';
@@ -28,7 +29,13 @@ export function inspectFictionalWorkspace(directory) {
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   try{
-    if(process.argv.length!==3)throw new Error('Usage: node scripts/inspect-workspace-boundary.js <fictional-demo-directory>');
-    console.log(JSON.stringify(inspectFictionalWorkspace(process.argv[2]),null,2));
+    if(process.argv.length<3||process.argv.length>4)throw new Error('Usage: node scripts/inspect-workspace-boundary.js <fictional-demo-directory> [fictional-plan.json]');
+    const inventory=inspectFictionalWorkspace(process.argv[2]);
+    if(process.argv[3]){
+      const info=lstatSync(process.argv[3],{throwIfNoEntry:false});
+      if(!info?.isFile()||info.size>65536)throw new Error('Use a fictional plan file of at most 64 KB.');
+      inventory.plan=validateFictionalWorkspacePlan(JSON.parse(readFileSync(process.argv[3],'utf8')));
+    }
+    console.log(JSON.stringify(inventory,null,2));
   }catch(error){console.error(error.message);process.exitCode=1;}
 }

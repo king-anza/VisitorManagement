@@ -14,11 +14,13 @@ const hostPassword=verify?randomBytes(24).toString('hex'):process.env.DEMO_HOST_
 if(!adminPassword||!hostPassword||adminPassword.length<12||hostPassword.length<12||adminPassword===hostPassword)throw new Error('Set distinct DEMO_ADMIN_PASSWORD and DEMO_HOST_PASSWORD of at least 12 characters.');
 const root=verify?await mkdtemp(path.join(tmpdir(),'lunamay-demo-')):path.resolve('data','medical-demo-runs');
 await mkdir(root,{recursive:true});const dir=await mkdtemp(path.join(root,'demo-'));
-let child,base;
-function client(){
+let child,restoredChild,base;
+function waitForServer(process){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Demo server startup timeout')),15000);process.once('error',reject);process.once('exit',code=>reject(new Error('Demo server exited '+code)));process.stdout.on('data',data=>{const match=String(data).match(/localhost:([0-9]+)/);if(match){clearTimeout(timer);resolve('http://127.0.0.1:'+match[1]);}});});}
+const demoEnvironment=dataDir=>({...process.env,PORT:'0',DATA_DIR:dataDir,QUEUE_NOTIFICATION_PROVIDER_URL:'',QUEUE_NOTIFICATION_PROVIDER_API_KEY:'',APPOINTMENT_VERIFICATION_KEY:'',BIOMETRIC_PROVIDER_URL:'',BIOMETRIC_PROVIDER_API_KEY:'',PATIENT_RETENTION_PILOT_ENABLED:''});
+function client(endpoint=base){
  let cookie='',csrf='';
  return async(route,method='GET',payload,expected=200)=>{
-  const response=await fetch(base+route,{method,headers:{Cookie:cookie,'X-CSRF-Token':csrf,'X-User-Activity':'1',...(payload===undefined?{}:{'Content-Type':'application/json'})},body:payload===undefined?undefined:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});
+  const response=await fetch(endpoint+route,{method,headers:{Cookie:cookie,'X-CSRF-Token':csrf,'X-User-Activity':'1',...(payload===undefined?{}:{'Content-Type':'application/json'})},body:payload===undefined?undefined:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});
   const c=response.headers.get('set-cookie');if(c)cookie=c.split(';')[0];
   const result=await response.json();if(result.csrf)csrf=result.csrf;
   assert.equal(response.status,expected,method+' '+route+': '+(result.error||response.status));
@@ -26,8 +28,8 @@ function client(){
  };
 }
 try{
- child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',DATA_DIR:dir,QUEUE_NOTIFICATION_PROVIDER_URL:'',QUEUE_NOTIFICATION_PROVIDER_API_KEY:'',BIOMETRIC_PROVIDER_URL:'',BIOMETRIC_PROVIDER_API_KEY:''},stdio:['ignore','pipe','pipe'],windowsHide:true});
- base=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Demo server startup timeout')),15000);child.once('error',reject);child.once('exit',code=>reject(new Error('Demo server exited '+code)));child.stdout.on('data',c=>{const line=String(c),match=line.match(/localhost:([0-9]+)/);if(match){clearTimeout(timer);resolve('http://127.0.0.1:'+match[1]);}});});
+ child=spawn(process.execPath,['server.js'],{env:demoEnvironment(dir),stdio:['ignore','pipe','pipe'],windowsHide:true});
+ base=await waitForServer(child);
  const admin=client(),patient=client(),doctor=client();
  assert.deepEqual(await patient('/api/health'),{status:'ok'});
  await admin('/api/auth/setup','POST',{name:'Demo Reception',username:'demo.admin',password:adminPassword},201);
@@ -76,6 +78,16 @@ try{
      assert.equal(restored.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
      console.log('Fictional healthcare restore matched records and discarded sessions.');
    }finally{restored.close();original.close();}
+   restoredChild=spawn(process.execPath,['server.js'],{env:demoEnvironment(restoredDir),stdio:['ignore','pipe','pipe'],windowsHide:true});
+   const recovered=client(await waitForServer(restoredChild));
+   assert.deepEqual(await recovered('/api/health'),{status:'ok'});
+   await recovered('/api/appointments/dashboard','GET',undefined,401);
+   await recovered('/api/auth/login','POST',{username:'demo.admin',password:adminPassword});
+   const recoveredDashboard=await recovered('/api/appointments/dashboard');
+   assert.equal(recoveredDashboard.stats.walkIns,receptionDash.stats.walkIns);
+   assert.equal(recoveredDashboard.stats.onSite,receptionDash.stats.onSite);
+   assert.equal(recoveredDashboard.journeys.length,receptionDash.journeys.length);
+   console.log('Recovered disposable API accepted fresh login and preserved dashboard continuity.');
  }
  await writeFile(path.join(dir,'FICTIONAL-DEMO.txt'),'Fictional demonstration only.\n',{flag:'wx'});
  if(verify){
@@ -89,5 +101,6 @@ try{
  if(!verify){console.log('DATA_DIR='+dir);console.log('Accounts: demo.admin and demo.practitioner (use your configured passwords).');console.log('Expected booking reference: '+expected.reference);}
 }finally{
  if(child&&child.exitCode===null)await new Promise(resolve=>{child.once('exit',resolve);child.kill();});
+ if(restoredChild&&restoredChild.exitCode===null)await new Promise(resolve=>{restoredChild.once('exit',resolve);restoredChild.kill();});
  if(verify)await rm(root,{recursive:true,force:true});
 }
