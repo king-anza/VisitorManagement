@@ -17,6 +17,9 @@ npm.cmd start
 
 The app binds to the local computer (`127.0.0.1`). It does not publish the visitor database or create a network service for other devices.
 
+## Hosted fictional preview (Cloudflare Worker + Render)
+Use Node 24 and the existing build/start commands on Render. Set `HOST=0.0.0.0`, `PORT=10000`, `VMS_ALLOWED_HOSTS` to the Render hostname (no scheme), `VMS_PUBLIC_ORIGIN` to the exact public HTTPS frontend origin, and a unique high-entropy `VMS_SETUP_KEY` (24–128 characters) in Render's environment settings. Hosted setup requires that key in the first administrator form, and hosted cookies are Secure. Remove the key after setup on a persistent workspace. A reset of ephemeral storage clears accounts; use fictional records only and protect the preview before use. Never commit the key or put it in Cloudflare frontend variables. Direct Render health is GET /api/health; authenticated browser writes are allowed only from the configured public origin. The Cloudflare Worker sends /api/* to the configured HTTPS backend with no caching; do not point it at a production database until the real deployment and privacy gates pass.
+
 ## Angular architecture
 
 The Angular workspace lives in `client/` and uses a standalone root component, strict TypeScript, Angular CLI production builds and hashed bundles. The Node server serves `client/dist/client/browser` and keeps all data operations under `/api`.

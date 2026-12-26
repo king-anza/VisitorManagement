@@ -15,7 +15,7 @@ async function fixture(legacy, extraEnv={}) {
   if (legacy) await writeFile(path.join(dir, 'visitors.json'), JSON.stringify(legacy));
   let child, base;
   async function start(dataDirectory = dir) {
-    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, QUEUE_NOTIFICATION_PROVIDER_URL:'', QUEUE_NOTIFICATION_PROVIDER_API_KEY:'', WORKSPACE_ENTITLEMENTS:'', ...extraEnv, PORT: '0', DATA_DIR: dataDirectory }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, QUEUE_NOTIFICATION_PROVIDER_URL:'', QUEUE_NOTIFICATION_PROVIDER_API_KEY:'', WORKSPACE_ENTITLEMENTS:'', HOST:'127.0.0.1', VMS_ALLOWED_HOSTS:'', VMS_PUBLIC_ORIGIN:'', VMS_SETUP_KEY:'', ...extraEnv, PORT: '0', DATA_DIR: dataDirectory }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     base = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Server start timeout')), 10000);
       let errors = '';
@@ -56,6 +56,24 @@ async function account(admin, username, role, employeeId) {
   const result = await admin.send('/api/users', 'POST', { name: username, username, password, role, employeeId });
   assert.equal(result.status, 201, JSON.stringify(result.data)); return result.data;
 }
+
+test('hosted API requires its configured host, origin and administrator setup key', async () => {
+  const f = await fixture(undefined,{HOST:'0.0.0.0',VMS_ALLOWED_HOSTS:'api.example.test',VMS_PUBLIC_ORIGIN:'https://flow.example.test',VMS_SETUP_KEY:'synthetic-setup-key-for-test-only'});
+  try {
+    const client=f.client(), host={Host:'api.example.test'}, origin={...host,Origin:'https://flow.example.test'};
+    assert.equal((await client.send('/api/health','GET',undefined,host)).status,200);
+    assert.equal((await client.send('/api/health','GET',undefined,{Host:'invalid.example.test'})).status,403);
+    assert.equal((await client.send('/api/auth/session','GET',undefined,host)).data.setupKeyRequired,true);
+    const details={name:'Admin',username:'admin',password};
+    assert.equal((await client.send('/api/auth/setup','POST',details,host)).status,403);
+    assert.equal((await client.send('/api/auth/setup','POST',details,origin)).status,403);
+    assert.equal((await client.send('/api/auth/setup','POST',{...details,setupKey:'synthetic-setup-key-for-test-only'},{...host,Origin:'https://other.example.test'})).status,403);
+    const setup=await client.send('/api/auth/setup','POST',{...details,setupKey:'synthetic-setup-key-for-test-only'},origin);
+    assert.equal(setup.status,201);assert.match(setup.headers.get('set-cookie'),/; Secure/);
+    assert.equal((await client.send('/api/auth/session','GET',undefined,host)).data.user.role,'admin');
+    assert.equal((await client.send('/api/auth/logout','POST',{},origin)).status,200);
+  } finally { await f.close(); }
+});
 
 test('first administrator, authentication, CSRF, password changes and session revocation', async () => {
   const f = await fixture();

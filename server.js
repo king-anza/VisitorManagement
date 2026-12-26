@@ -10,6 +10,26 @@ import { readWorkspaceEntitlements, effectiveWorkspaceModule } from './lib/works
 import { createQueueNotificationProvider } from './lib/queue-notifications.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const listenHost = process.env.HOST?.trim() || '127.0.0.1';
+const loopbackHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/;
+const hosted = !loopbackHost.test(listenHost) || !!process.env.VMS_ALLOWED_HOSTS?.trim();
+const allowedHosts = new Set((process.env.VMS_ALLOWED_HOSTS || '').split(',').map(value=>value.trim().toLowerCase()).filter(Boolean));
+for (const host of allowedHosts) {
+  const parsed = new URL('https://' + host);
+  if (parsed.host !== host || parsed.pathname !== '/' || parsed.username || parsed.password || parsed.search || parsed.hash || !/^[a-z0-9.-]+(?::\d+)?$/.test(host)) throw new Error('Invalid VMS_ALLOWED_HOSTS configuration.');
+}
+const configuredOrigin = process.env.VMS_PUBLIC_ORIGIN?.trim().replace(/\/$/, '') || '';
+if (configuredOrigin) {
+  const parsed = new URL(configuredOrigin);
+  if (parsed.protocol !== 'https:' || parsed.origin !== configuredOrigin) throw new Error('VMS_PUBLIC_ORIGIN must be an HTTPS origin.');
+}
+if (hosted && (!allowedHosts.size || !configuredOrigin)) throw new Error('Hosted Visitors requires VMS_ALLOWED_HOSTS and VMS_PUBLIC_ORIGIN.');
+if (hosted) process.env.COOKIE_SECURE = '1';
+const setupKey = process.env.VMS_SETUP_KEY || '';
+function validSetupKey(value) {
+  if (setupKey.length < 24 || setupKey.length > 128 || typeof value !== 'string' || value.length > 128) return false;
+  return timingSafeEqual(createHash('sha256').update(setupKey).digest(), createHash('sha256').update(value).digest());
+}
 const store = openStore(process.env.DATA_DIR || path.join(root, 'data'));
 const { db, get, all, run, transaction, audit } = store;
 const auth = createAuth(store);
@@ -380,9 +400,11 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const url = new URL(req.url, 'http://localhost'), route = url.pathname;
-    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) fail(403, 'Invalid host.');
+    const host = (req.headers.host || '').toLowerCase(), origin = req.headers.origin;
+    if (!loopbackHost.test(host) && !allowedHosts.has(host)) fail(403, 'Invalid host.');
     const write = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method);
-    if (write && ((req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) || req.headers['sec-fetch-site'] === 'cross-site')) fail(403, 'Untrusted origin.');
+    const trustedOrigin = hosted ? configuredOrigin : `http://${host}`;
+    if (write && ((hosted ? origin !== trustedOrigin : origin && origin !== trustedOrigin) || req.headers['sec-fetch-site'] === 'cross-site')) fail(403, 'Untrusted origin.');
     if (req.method === 'GET' && !route.startsWith('/api/')) {
       const requested = route === '/' ? 'index.html' : route.slice(1);
       if (/^[a-zA-Z0-9._/-]+$/.test(requested) && !requested.split('/').includes('..')) {
@@ -393,7 +415,7 @@ const server = http.createServer(async (req, res) => {
       fail(404, 'Angular application asset not found. Run npm.cmd run build.');
     }
     if (route === '/api/health' && req.method === 'GET') { get('SELECT 1'); return json(res, 200, { status: 'ok' }); }
-    if (route === '/api/auth/session' && req.method === 'GET') { const session = auth.session(req); return json(res, 200, { setupRequired: !get('SELECT id FROM users LIMIT 1'), user: session?.user || null, csrf: session?.csrf || null, settings: publicSettings(settings()) }); }
+    if (route === '/api/auth/session' && req.method === 'GET') { const session = auth.session(req); return json(res, 200, { setupRequired: !get('SELECT id FROM users LIMIT 1'), setupKeyRequired: hosted, user: session?.user || null, csrf: session?.csrf || null, settings: publicSettings(settings()) }); }
     if (route.startsWith('/api/kiosk/') || route.startsWith('/api/public/queue/')) requireModule('queueEnabled');
     if(route.startsWith('/api/public/booking/')){
       requirePublicBooking();limitPublicBooking(req,res,write);
@@ -566,6 +588,7 @@ const server = http.createServer(async (req, res) => {
       if (!/^[a-z0-9._@-]{3,120}$/.test(username)) fail(400, 'Username must have 3â€“120 letters, numbers, dots, @, underscores or hyphens.');
       if (route.endsWith('setup')) {
         if (get('SELECT id FROM users LIMIT 1')) fail(409, 'Administrator setup is already complete.');
+        if (hosted && !validSetupKey(input.setupKey)) fail(403, 'A valid administrator setup key is required.');
         const name = text(input, 'name', true), hash = await passwordHash(input.password), id = randomUUID();
         transaction(() => { if (get('SELECT id FROM users LIMIT 1')) fail(409, 'Administrator setup is already complete.'); run('INSERT INTO users(id,name,username,passwordHash,role,createdAt) VALUES(?,?,?,?,?,?)', id, name, username, hash, 'admin', now()); audit({ id, name }, 'account.created', id, { role: 'admin', setup: true }); });
         failedLogins.delete(key);
@@ -1090,7 +1113,7 @@ const retentionTimer = setInterval(() => { try { automaticRetention(); } catch {
 retentionTimer.unref();
 void processQueueNotifications();
 const notificationTimer=setInterval(()=>void processQueueNotifications(),5000);notificationTimer.unref();
-server.listen(Number(process.env.PORT || 3000), process.env.HOST?.trim() || '127.0.0.1', () => console.log(`Visitor Management System: http://localhost:${server.address().port}`));
+server.listen(Number(process.env.PORT || 3000), listenHost, () => console.log(`Visitor Management System: http://localhost:${server.address().port}`));
 let stopping = false;
 async function shutdown() { if (stopping) return; stopping = true; clearInterval(backupTimer); clearInterval(retentionTimer);clearInterval(notificationTimer); server.close(async () => { try { await store.pendingBackup(); } finally { db.close(); } }); server.closeIdleConnections(); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
