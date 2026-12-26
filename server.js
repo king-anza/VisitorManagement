@@ -1090,7 +1090,7 @@ const retentionTimer = setInterval(() => { try { automaticRetention(); } catch {
 retentionTimer.unref();
 void processQueueNotifications();
 const notificationTimer=setInterval(()=>void processQueueNotifications(),5000);notificationTimer.unref();
-server.listen(Number(process.env.PORT || 3000), '127.0.0.1', () => console.log(`Visitor Management System: http://localhost:${server.address().port}`));
+server.listen(Number(process.env.PORT || 3000), process.env.HOST?.trim() || '127.0.0.1', () => console.log(`Visitor Management System: http://localhost:${server.address().port}`));
 let stopping = false;
 async function shutdown() { if (stopping) return; stopping = true; clearInterval(backupTimer); clearInterval(retentionTimer);clearInterval(notificationTimer); server.close(async () => { try { await store.pendingBackup(); } finally { db.close(); } }); server.closeIdleConnections(); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
